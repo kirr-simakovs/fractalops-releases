@@ -55,8 +55,8 @@ curl -sI https://fractalops.ai/ai-lab | grep -i content-security-policy
 # 2. Verify externalized static JS module returns HTTP 200
 curl -sI https://fractalops.ai/js/ai-lab.js | head -n 5
 
-# 3. Verify decommissioned debug endpoints stay strictly HTTP 404
-curl -sI https://fractalops.ai/api/vpn-vault | head -n 1
+# 3. Verify machine-readable agent specification returns HTTP 200
+curl -sI https://fractalops.ai/ai-lab.md | head -n 5
 ```
 
 *Copyright (c) 2026 Kirr Simakovs / FractalOps.ai (https://fractalops.ai) & Monosnap.ai (https://monosnap.ai). All Rights Reserved.*
