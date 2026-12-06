@@ -35,7 +35,7 @@ from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 
 TOOLS = [
     {

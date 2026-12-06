@@ -1,5 +1,5 @@
 ---
-description: Run Multi-Product Deploy Drift (per-product main SHA, Fly.io machine image tags, docs-only diff filter, last deploy run stop-reason) and Task Delivery Ledger Done Gate (v1.5.1).
+description: Run Multi-Product Deploy Drift (per-product main SHA, Fly.io machine image tags, docs-only diff filter, last deploy run stop-reason) and Task Delivery Ledger Done Gate (v1.5.2).
 ---
 
 Run FractalOps Done Gate & Multi-Product Deploy Drift audit:

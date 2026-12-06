@@ -26,18 +26,13 @@
       "deploy_workflow": "deploy.yml"
     },
     {
-      "id": "product-mirror",
-      "repo_path": "~/repos/product-mirror",
-      "gh_repo": "owner/product-mirror",
+      "id": "product-coowner",
+      "repo_path": "~/repos/product-coowner",
+      "gh_repo": "owner/product-coowner",
       "branch": "main",
-      "fetch_origin": true,
       "shared_db_group": "main_postgres",
-      "migrations_mode": "mirror",
+      "migrations_mode": "co_owner",
       "depends_on": ["product-core"],
-      "endpoints": {
-        "web_login": "https://app.example.com/login"
-      },
-      "non_deploy_paths": ["*.md", "docs/**", ".github/**", "README*", "LICENSE*"],
       "deploy_workflow": "deploy.yml"
     },
     {
@@ -49,15 +44,20 @@
       "migrations_mode": "consumer",
       "schema_check_only": true,
       "depends_on": ["product-core"],
+      "endpoints": {
+        "web_login": "https://app.example.com/login"
+      },
       "deploy_workflow": "deploy.yml"
     }
   ],
   "shared_code_mirrors": [
     {
-      "name": "core-to-mirror-shared",
+      "name": "core-live-to-consumer-subset",
       "from": "product-core",
-      "to": "product-mirror",
-      "paths": ["src/shared/"]
+      "to": "product-consumer",
+      "mode": "subset",
+      "from_ref": "live",
+      "paths": ["src/"]
     }
   ]
 }

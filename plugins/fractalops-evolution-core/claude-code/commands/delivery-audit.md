@@ -1,5 +1,5 @@
 ---
-description: Run v1.5.1 Delivery, Safe PR Queue & Live Prod-SHA Engine (read-only, zero-egress default)
+description: Run v1.5.2 Delivery, Safe PR Queue & Live Prod-SHA Engine (read-only, zero-egress default)
 ---
 
 Run the strictly read-only Delivery, Safe PR Queue & Live Prod-SHA audit:

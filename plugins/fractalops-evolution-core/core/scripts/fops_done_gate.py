@@ -44,7 +44,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 
 DEFAULT_NON_DEPLOY_PATHS = [
     "*.md",
@@ -402,18 +402,44 @@ def summarize_deploy_run(
 ) -> dict[str, Any]:
     status = str(run_obj.get("status") or "").lower()
     conclusion = str(run_obj.get("conclusion") or "").lower()
+    is_in_progress = status in ("in_progress", "queued", "waiting", "pending", "requested")
     is_green = status == "completed" and conclusion == "success"
     step_reason = ""
     error_excerpt = ""
-    stop_category = "OK" if is_green else "DEPLOY_FAILURE"
 
-    if not is_green:
+    if is_green:
+        deploy_green: bool | None = True
+        deploy_state = "SUCCESS"
+        stop_category = "OK"
+    elif is_in_progress:
+        deploy_green = None
+        deploy_state = "IN_PROGRESS"
+        stop_category = "IN_PROGRESS"
+        for job in (jobs or []):
+            if not isinstance(job, dict):
+                continue
+            j_stat = str(job.get("status") or "").lower()
+            if j_stat in ("in_progress", "queued", "waiting", "pending"):
+                j_name = str(job.get("name") or "job")
+                active_step = ""
+                for st in (job.get("steps") or []):
+                    if isinstance(st, dict) and str(st.get("status") or "").lower() in ("in_progress", "queued"):
+                        active_step = str(st.get("name") or "")
+                        break
+                step_reason = f"{j_name} / {active_step} ({j_stat})" if active_step else f"{j_name} ({j_stat})"
+                break
+        if not step_reason:
+            step_reason = f"{run_obj.get('workflowName') or run_obj.get('name') or 'deploy'} ({status})"
+    else:
+        deploy_green = False
+        deploy_state = "FAILED"
+        stop_category = "DEPLOY_FAILURE"
         for job in (jobs or []):
             if not isinstance(job, dict):
                 continue
             j_conc = str(job.get("conclusion") or "").lower()
             j_stat = str(job.get("status") or "").lower()
-            if j_conc in ("failure", "cancelled", "timed_out", "action_required") or j_stat in ("waiting", "queued", "in_progress"):
+            if j_conc in ("failure", "cancelled", "timed_out", "action_required"):
                 j_name = str(job.get("name") or "job")
                 failed_step = ""
                 for st in (job.get("steps") or []):
@@ -432,7 +458,11 @@ def summarize_deploy_run(
         elif error_excerpt:
             stop_category = "BUILD_OR_DEPLOY_ERROR"
 
-    stop_reason = f"{step_reason}: {error_excerpt}" if (step_reason and error_excerpt) else step_reason
+    stop_reason = (
+        f"deploy {status}: {step_reason}"
+        if is_in_progress
+        else (f"{step_reason}: {error_excerpt}" if (step_reason and error_excerpt) else step_reason)
+    )
 
     return {
         "checked": True,
@@ -442,7 +472,8 @@ def summarize_deploy_run(
         "head_sha": str(run_obj.get("headSha") or "")[:12],
         "status": status,
         "conclusion": conclusion,
-        "deploy_green": is_green,
+        "deploy_state": deploy_state,
+        "deploy_green": deploy_green,
         "run_url": run_obj.get("url") or "",
         "stop_step": step_reason,
         "error_excerpt": error_excerpt,
@@ -535,7 +566,10 @@ def fetch_last_deploy_run_readonly(
 
     jobs: list[dict[str, Any]] = []
     failed_log_text = ""
-    if str(chosen.get("conclusion") or "").lower() != "success" and chosen.get("databaseId"):
+    chosen_status = str(chosen.get("status") or "").lower()
+    chosen_conc = str(chosen.get("conclusion") or "").lower()
+    is_running = chosen_status in ("in_progress", "queued", "waiting", "pending", "requested")
+    if chosen_conc != "success" and chosen.get("databaseId"):
         run_id_str = str(chosen["databaseId"])
         rc_j, out_j, _ = _run_ro(
             ["gh", "run", "view", run_id_str, "--repo", gh_repo, "--json", "jobs"],
@@ -548,13 +582,14 @@ def fetch_last_deploy_run_readonly(
                     jobs = j_data["jobs"]
             except json.JSONDecodeError:
                 pass
-        # Bug #2 fix: fetch last failed log lines & scrub secrets locally so safety-guard vs build-break is crystal clear
-        rc_l, out_l, _ = _run_ro(
-            ["gh", "run", "view", run_id_str, "--repo", gh_repo, "--log-failed"],
-            timeout=15,
-        )
-        if rc_l == 0 and out_l:
-            failed_log_text = out_l[-65536:]
+        # Only pull --log-failed for completed non-success runs (never for actively running deploys)
+        if not is_running:
+            rc_l, out_l, _ = _run_ro(
+                ["gh", "run", "view", run_id_str, "--repo", gh_repo, "--log-failed"],
+                timeout=15,
+            )
+            if rc_l == 0 and out_l:
+                failed_log_text = out_l[-65536:]
 
     return summarize_deploy_run(
         chosen,
@@ -712,7 +747,13 @@ def audit_single_product(
         drift_status = "SYNCED"
         ok = True
 
-    if deploy_run.get("checked") and deploy_run.get("deploy_green") is False and not ok:
+    if deploy_run.get("checked") and deploy_run.get("deploy_state") == "IN_PROGRESS" and not ok:
+        blocking_reason = (
+            f"{drift_status}: deploy currently IN_PROGRESS ({deploy_run['stop_step']}) — wait for completion ({deploy_run['run_url']})"
+            if deploy_run.get("run_url")
+            else f"{drift_status}: deploy currently IN_PROGRESS ({deploy_run['stop_step']})"
+        )
+    elif deploy_run.get("checked") and deploy_run.get("deploy_green") is False and not ok:
         blocking_reason = (
             f"{drift_status}: deploy stopped at {deploy_run['stop_reason']} ({deploy_run['run_url']})"
             if deploy_run.get("run_url")
@@ -851,7 +892,10 @@ def evaluate_done_gate(task: dict[str, Any], product_audit: dict[str, Any] | Non
     reasons: list[str] = []
     if not merged:
         reasons.append("PR not merged into main")
-    if deploy_green is False:
+    dr_state = str(((product_audit or {}).get("deploy_run") or {}).get("deploy_state") or "")
+    if dr_state == "IN_PROGRESS":
+        reasons.append(f"deploy currently IN_PROGRESS ({deploy_stop_reason or 'running'}) — wait for completion")
+    elif deploy_green is False:
         reasons.append(f"deploy stopped: {deploy_stop_reason or 'workflow failed'}")
     elif deploy_green is None:
         reasons.append("deploy run status not verified")
@@ -1047,6 +1091,14 @@ def run_self_test() -> int:
             safety_guard_patterns=["custom_window_freeze_token"],
         )
         assert custom_dr["stop_category"] == "SAFETY_GUARD_RETRYABLE"
+        # Verify in_progress deploy run is classified as IN_PROGRESS (NOT DEPLOY_FAILURE!)
+        running_dr = summarize_deploy_run(
+            {"status": "in_progress", "conclusion": "", "name": "Deploy Prod"},
+            jobs=[{"name": "build-and-deploy", "status": "in_progress", "conclusion": None, "steps": [{"name": "Push image", "status": "in_progress"}]}],
+        )
+        assert running_dr["deploy_state"] == "IN_PROGRESS"
+        assert running_dr["deploy_green"] is None
+        assert running_dr["stop_category"] == "IN_PROGRESS"
 
         # 4. Task Delivery Ledger + Hard Done Gate + Daily Stuck Digest
         ledger = root / "task_ledger.jsonl"

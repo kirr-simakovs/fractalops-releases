@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 
 FIX_RE = re.compile(r"^(?:fix|hotfix|bugfix|revert)(?:\([^)]+\))?!?:", re.IGNORECASE)
 FIX_FALLBACK_RE = re.compile(r"\b(?:hotfix|bugfix|rollback|revert|fixup!|squash!)\b", re.IGNORECASE)
