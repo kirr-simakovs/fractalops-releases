@@ -50,7 +50,7 @@ from fops_env_proposals import (  # noqa: E402
     stage_proposals,
 )
 
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 
 FORBIDDEN_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"
@@ -715,7 +715,7 @@ def audit_agent_environment(
     p_dir = stage_proposals(proposals, run_id, state_root=state_root) if save_proposals else ""
 
     return {
-        "schema_version": "fractalops_agent_env_audit_v1.6.3",
+        "schema_version": "fractalops_agent_env_audit_v1.6.4",
         "version": VERSION,
         "offline_only": True,
         "privacy_guarantee": "PATHS_AND_FINDING_TYPES_ONLY_ZERO_RULE_CONTENT_EGRESS",
@@ -817,10 +817,12 @@ def run_self_test() -> int:
         hard_rules_file.write_text("# Core Rules (\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442 \u0432\u0441\u0435\u0433\u0434\u0430 / Always-On)\n" + ("- Universal invariant for all sessions.\n" * 320), encoding="utf-8")
 
         # Heavy project rule whose heading says "hard rules" / mandatory rules (NOT always-on) MUST STILL BE ROUTED!
+        # Also verify >20 owner triggers (27 items) are preserved 100% verbatim with zero silent truncation.
         red_line_rule = "RED LINE: Never drop prod tables or deploy manually outside CI."
+        owner_27_triggers = ", ".join(f"alpha-trig-{i:02d}" for i in range(1, 28))
         heavy_body = (
             "# Product Alpha \u2014 \u0436\u0451\u0441\u0442\u043a\u0438\u0435 \u043f\u0440\u0430\u0432\u0438\u043b\u0430 (Hard Rules)\n"
-            "triggers: alpha-billing, invoice-worker, alpha-api\n"
+            f"triggers: {owner_27_triggers}\n"
             f"<!-- fractalops:keep-in-stub:begin -->\n- {red_line_rule}\n<!-- fractalops:keep-in-stub:end -->\n"
             + ("- Architecture invariant for Product Alpha billing pipeline and worker queues.\n" * 220)
         )
@@ -897,10 +899,12 @@ def run_self_test() -> int:
         assert apply_single_proposal(p_stage, rep["run_id"], yes=True, state_root=s_root)["ok"]
         assert (c_dir / "context-packs" / "product_alpha.md").read_text(encoding="utf-8") == heavy_body
         assert apply_single_proposal(p_router, rep["run_id"], yes=True, state_root=s_root)["ok"]
-        assert "alpha-billing" in (c_dir / "rules" / "00_project_topic_router.md").read_text(encoding="utf-8")
+        router_txt = (c_dir / "rules" / "00_project_topic_router.md").read_text(encoding="utf-8")
+        assert "alpha-trig-01" in router_txt and "alpha-trig-27" in router_txt
         assert not apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=False, state_root=s_root)["ok"]
         r3 = apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=True, state_root=s_root)
-        assert r3["ok"] and red_line_rule in heavy_file.read_text(encoding="utf-8")
+        stub_written = heavy_file.read_text(encoding="utf-8")
+        assert r3["ok"] and red_line_rule in stub_written and "alpha-trig-27" in stub_written
 
         af = root / "after.json"
         af.write_text(json.dumps(snapshot_before_after_metrics(repo_dir=repo_a, claude_dir=c_dir, codex_dir=x_dir, repos=repos_spec, include_home=False, home_dir=fake_home, state_root=s_root)), encoding="utf-8")

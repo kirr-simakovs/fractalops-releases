@@ -1,4 +1,4 @@
-## FractalOps Evolution (`v1.6.3` — Apache-2.0 `$0` Local Core & 9-Tool Zero-Egress MCP Server)
+## FractalOps Evolution (`v1.6.4` — Apache-2.0 `$0` Local Core & 9-Tool Zero-Egress MCP Server)
 
 > **Native Claude Code Marketplace Install (2 Commands, `$0` Forever):**
 > ```text
@@ -18,7 +18,7 @@
   - **Source & Docs (`Apache-2.0`):** [`plugins/fractalops-evolution-core/README.md`](./plugins/fractalops-evolution-core/README.md) · [`SECURITY.md`](./SECURITY.md) · [`RELEASE_MANIFEST.json`](./plugins/fractalops-evolution-core/RELEASE_MANIFEST.json)
   - **Machine-Readable Agent Views (Zero-JS):** [`AGENT_INDEX.json`](./plugins/fractalops-evolution-core/AGENT_INDEX.json) · [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json) · [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt) · [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json)
   - **Live Ecosystem:** [FractalOps.ai](https://fractalops.ai) · [Evolution Hub (16 Languages)](https://fractalops.ai/evolution) · [Press & Reviewer Kit (16 Languages)](https://fractalops.ai/press) · [Optional Hosted Pro/Team Plans (`$29–$199/mo`, MoR: Monosnap Inc.)](https://fractalops.ai/api/pay) · [Monosnap.ai](https://monosnap.ai)
-  - **Dual-Root Release ZIP SHA-256 (`v1.6.3`):** `ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200` ([`marketplace.json`](https://fractalops.ai/plugin/marketplace.json))
+  - **Dual-Root Release ZIP SHA-256 (`v1.6.4`):** `6f6f2be64cd6ee7294551a95d08730e8578622c54bd704017139f35ddf754c5a` ([`marketplace.json`](https://fractalops.ai/plugin/marketplace.json))
 
 ---
 

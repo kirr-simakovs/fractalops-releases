@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
 ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"
@@ -144,14 +144,14 @@ def _is_declared_always_on(text: str) -> bool:
 
 
 def _extract_owner_triggers(text: str) -> tuple[list[str], bool]:
-    """Read owner's explicit `triggers:` line from the first 12 lines. NEVER auto-generates noisy keywords."""
+    """Read owner's explicit `triggers:` line verbatim from the first 12 lines (ZERO truncation, NEVER auto-generates noisy keywords)."""
     for ln in text.splitlines()[:12]:
         m = TRIGGERS_LINE_RE.match(ln.strip())
         if m:
             raw = m.group(1).strip().strip("[]").strip()
             parts = [p.strip().strip('"\'`') for p in re.split(r"[,;|]+", raw) if p.strip().strip('"\'`')]
             if parts:
-                return parts[:20], True
+                return parts, True
     return [], False
 
 
