@@ -1,0 +1,861 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Kirr Simakovs / FractalOps.ai (https://fractalops.ai) & Monosnap.ai (https://monosnap.ai). All Rights Reserved.
+"""
+FractalOps Evolution v1.6.0 — Local Agent Environment Auditor & Claude<->Codex Parity Engine
+(`fops_agent_env_audit.py`, Python 3.9+ stdlib only, 100% offline, zero egress).
+
+Audits Claude Code (`~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, skills, commands, hooks,
+plugins, permissions, project `CLAUDE.md`/`.claude/`) AND Codex (`AGENTS.md`, `~/.codex/`
+config, guides, rules, skills, project `.codex/`):
+  1. CONTRADICTION: intra-agent & cross-agent rule conflicts + settings allow/deny overlaps.
+  2. DUPLICATION: intra-agent duplicate context tax + unmanaged cross-agent copy drift.
+  3. STALE_REFERENCE: dead local paths, broken hook scripts, missing Git branch refs.
+  4. CONTEXT_BLOAT_UNUSED: always-on token tax, oversized files, unreferenced skills/commands, broad wildcards.
+  5. CLAUDE_CODEX_PARITY_GAP: missing AGENTS.md/CLAUDE.md, missing canonical rules, skill gaps.
+
+Zero-Content Privacy Invariant: default output emits ONLY paths, line numbers, finding types,
+abstract topic IDs, and numeric metrics -- NEVER raw rule text or secrets.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from fops_efficiency_metrics import build_scorecard, compare_snapshots  # noqa: E402
+from fops_env_proposals import (  # noqa: E402
+    PARITY_MARKER_BEGIN,
+    PARITY_MARKER_END,
+    apply_single_proposal,
+    build_proposals,
+    est_tokens,
+    rollback_backup,
+    sha256_text,
+    show_local_proposal,
+    stage_proposals,
+)
+
+VERSION = "1.6.0"
+
+FORBIDDEN_FILE_RE = re.compile(
+    r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"
+    r"history\.jsonl|sessions|session_state|logs?|cache|tmp|telemetry|cookies?)(?:/|$)|"
+    r"(?:secret|token|apikey|api_key|private[_-]?key|password|id_rsa|id_ed25519)",
+    re.IGNORECASE,
+)
+
+FORBID_RE = re.compile(
+    r"\b(?:never|do\s+not|don't|forbid(?:den)?|prohibit(?:ed)?|avoid|must\s+not|cannot|ban(?:ned)?|disable|no\s+longer\s+use)\b|"
+    r"(?:\u043d\u0438\u043a\u043e\u0433\u0434\u0430|\u043d\u0435\u043b\u044c\u0437\u044f|\u0437\u0430\u043f\u0440\u0435\u0449\u0435\u043d\u043e?|\u043d\u0435\s+\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439|\u043d\u0435\s+\u0434\u0435\u043b\u0430\u0439|\u0438\u0437\u0431\u0435\u0433\u0430\u0439)",
+    re.IGNORECASE,
+)
+REQUIRE_RE = re.compile(
+    r"\b(?:always|must|require(?:d)?|prefer|use\s+only|enforce|mandat(?:e|ory)|run\s+before|enable)\b|"
+    r"(?:\u0432\u0441\u0435\u0433\u0434\u0430|\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u043e|\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\s+\u0442\u043e\u043b\u044c\u043a\u043e|\u0442\u043e\u043b\u044c\u043a\u043e\s+\u0447\u0435\u0440\u0435\u0437|\u0432\u043a\u043b\u044e\u0447\u0438)",
+    re.IGNORECASE,
+)
+
+RULE_TOPICS: list[tuple[str, re.Pattern[str]]] = [
+    ("pkg_manager_npm", re.compile(r"\bnpm\s+(?:install|ci|run|exec)\b|\buse\s+npm\b|\bnpm\b", re.IGNORECASE)),
+    ("pkg_manager_pnpm", re.compile(r"\bpnpm\b", re.IGNORECASE)),
+    ("pkg_manager_yarn", re.compile(r"\byarn\b", re.IGNORECASE)),
+    ("pkg_manager_bun", re.compile(r"\bbun\s+(?:install|run|test|x)\b|\buse\s+bun\b", re.IGNORECASE)),
+    ("pkg_manager_uv", re.compile(r"\buv\s+(?:pip|run|sync|venv)\b", re.IGNORECASE)),
+    ("pkg_manager_pip", re.compile(r"\bpip3?\s+install\b", re.IGNORECASE)),
+    ("git_force_push", re.compile(r"\bforce[- ]?push\b|--force(?:-with-lease)?\b|\bgit\s+push\s+-f\b", re.IGNORECASE)),
+    ("git_auto_commit", re.compile(r"\bauto[- ]?commit\b|\bgit\s+push\b", re.IGNORECASE)),
+    ("git_co_authored_by", re.compile(r"co-authored-by", re.IGNORECASE)),
+    ("tests_before_done", re.compile(r"\b(?:run\s+tests|tests?\s+before|verify\s+before|pytest|vitest|jest)\b|\u0442\u0435\u0441\u0442\u044b\s+\u043f\u0435\u0440\u0435\u0434", re.IGNORECASE)),
+    ("typecheck_before_done", re.compile(r"\b(?:typecheck|tsc\s+--noemit|mypy|pyright|eslint|ruff)\b", re.IGNORECASE)),
+    ("prisma_migrations", re.compile(r"\b(?:prisma\s+migrate|db\s+push|schema\.prisma|migration)\b|\u043c\u0438\u0433\u0440\u0430\u0446", re.IGNORECASE)),
+    ("secrets_no_hardcode", re.compile(r"\b(?:hardcod(?:e|ed)\s+secrets?|api\s+keys?\s+in\s+code|commit\s+\.env|never\s+commit\s+secrets?)\b|\u0441\u0435\u043a\u0440\u0435\u0442", re.IGNORECASE)),
+    ("read_sliced_files", re.compile(r"\b(?:read\s+whole\s+file|bounded\s+slice|line\s+range|context\s+bloat)\b|\u0447\u0438\u0442\u0430\u0442\u044c\s+\u0444\u0430\u0439\u043b\s+\u0446\u0435\u043b\u0438\u043a\u043e\u043c", re.IGNORECASE)),
+    ("worktree_isolation", re.compile(r"\b(?:worktree|feature\s+branch|direct(?:ly)?\s+to\s+main|push\s+to\s+main)\b", re.IGNORECASE)),
+    ("mocking_policy", re.compile(r"\b(?:mock(?:ing|s)?\s+(?:db|database|api)|no\s+mocks|never\s+mock)\b", re.IGNORECASE)),
+    ("typescript_any", re.compile(r"\b(?:as\s+any|:\s*any\b|explicit\s+any)\b", re.IGNORECASE)),
+    ("deploy_verification", re.compile(r"\b(?:done\s+gate|live\s+sha|verify\s+deploy|fly\s+deploy|production\s+deploy)\b|\u0434\u0435\u043f\u043b\u043e", re.IGNORECASE)),
+    ("shell_chaining", re.compile(r"\b(?:python3?\s+-c|node\s+-e|command\s+chaining)\b", re.IGNORECASE)),
+    ("owner_approval_gate", re.compile(r"\b(?:ask\s+(?:before|confirmation)|explicit\s+approval|owner\s+approval|confirm\s+before)\b|\u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d", re.IGNORECASE)),
+]
+
+MUTUAL_EXCLUSION_GROUPS: list[tuple[str, tuple[str, ...]]] = [
+    ("js_package_manager", ("pkg_manager_npm", "pkg_manager_pnpm", "pkg_manager_yarn", "pkg_manager_bun")),
+    ("py_package_manager", ("pkg_manager_pip", "pkg_manager_uv")),
+]
+
+BACKTICK_PATH_RE = re.compile(r"`([^`\n]{3,180})`")
+MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)\s]{3,180})\)")
+BRANCH_REF_RE = re.compile(r"(?:\bbranch\s+`([A-Za-z0-9._/-]{2,80})`|origin/([A-Za-z0-9._/-]{2,80})|\bgit\s+(?:checkout|switch)\s+([A-Za-z0-9._/-]{2,80}))")
+GENERIC_BRANCHES = {"main", "master", "develop", "dev", "staging", "prod", "production", "head", "origin", "branch", "feature", "fix"}
+PLACEHOLDER_RE = re.compile(r"[<>{}$*?]|^\.{1,2}/?$|^https?://|^mailto:|^#|^(?:foo|bar|baz|example|path/to|your-|my-)", re.IGNORECASE)
+LOCAL_PATH_HINT_RE = re.compile(
+    r"^(?:~/|\./|\.\./|/|\.[a-z]+/|(?:src|scripts|core|apps|packages|docs|config|tools|bin|hooks|rules|skills|commands)/)"
+    r"[A-Za-z0-9._/@ -]+\.(?:md|py|sh|ts|tsx|js|jsx|json|toml|yml|yaml|sql|prisma|txt)$"
+)
+BROAD_PERM_RE = re.compile(r"^(?:Bash\(\*\)|Bash\(rm\s+-rf|Bash\(sudo|Bash\(curl\s+\*\)|\*)$", re.IGNORECASE)
+
+SINGLE_FILE_TOKEN_WARN = 2500
+TOTAL_ALWAYS_ON_TOKEN_WARN = 5000
+
+
+def _is_forbidden(p: Path) -> bool:
+    return bool(FORBIDDEN_FILE_RE.search(p.as_posix()))
+
+
+def _safe_read(p: Path, max_bytes: int = 2_097_152) -> str | None:
+    if _is_forbidden(p) or not p.is_file():
+        return None
+    try:
+        if p.stat().st_size > max_bytes:
+            return None
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _norm_block(text: str) -> str:
+    cleaned = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
+    cleaned = re.sub(r"[`*_>#-]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9_]{3,}", text.lower()) if w not in {"the", "and", "for", "with", "that", "this", "from", "into"}}
+
+
+def _jaccard(a: set[str], b: set[str]) -> float:
+    return (len(a & b) / len(a | b)) if (a and b) else 0.0
+
+
+def _skill_slug(art: dict[str, Any]) -> str:
+    p = Path(art["path"])
+    return p.parent.name.lower() if p.name.lower() == "skill.md" else p.stem.lower()
+
+
+def discover_agent_environment(*, claude_dir: Path, codex_dir: Path, repos: list[Path]) -> dict[str, Any]:
+    artifacts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(p: Path, agent: str, scope: str, kind: str, always_on: bool, repo_id: str = "", repo_root: Path | None = None) -> None:
+        if _is_forbidden(p) or not p.is_file():
+            return
+        rp = str(p.resolve())
+        if rp in seen:
+            return
+        text = _safe_read(p)
+        if text is None:
+            return
+        seen.add(rp)
+        artifacts.append({
+            "path": rp, "agent": agent, "scope": scope, "kind": kind, "always_on": always_on,
+            "repo_id": repo_id, "repo_root": str(repo_root.resolve()) if repo_root else "",
+            "bytes": len(text.encode("utf-8", errors="replace")), "tokens": est_tokens(text),
+            "sha256": sha256_text(text), "_text": text,
+        })
+
+    if claude_dir.is_dir():
+        _add(claude_dir / "CLAUDE.md", "claude", "global", "instructions", True)
+        for s_name in ("settings.json", "settings.local.json"):
+            _add(claude_dir / s_name, "claude", "global", "settings", False)
+        _add(claude_dir / "plugins" / "installed_plugins.json", "claude", "global", "plugins", False)
+        if (claude_dir / "rules").is_dir():
+            for md in sorted((claude_dir / "rules").rglob("*.md")):
+                _add(md, "claude", "global", "rule", True)
+        for sub, kind in (("skills", "skill"), ("commands", "command")):
+            if (claude_dir / sub).is_dir():
+                for md in sorted((claude_dir / sub).rglob("*.md")):
+                    _add(md, "claude", "global", kind, False)
+
+    if codex_dir.is_dir():
+        _add(codex_dir / "AGENTS.md", "codex", "global", "instructions", True)
+        _add(codex_dir / "instructions.md", "codex", "global", "instructions", True)
+        _add(codex_dir / "config.toml", "codex", "global", "settings", False)
+        for sub, kind, always_on in (("rules", "rule", True), ("skills", "skill", False), ("references", "reference", False), ("docs", "reference", False)):
+            if (codex_dir / sub).is_dir():
+                for md in sorted((codex_dir / sub).rglob("*.md")):
+                    _add(md, "codex", "global", kind, always_on)
+
+    repo_records: list[dict[str, Any]] = []
+    for repo in repos:
+        if not repo.is_dir():
+            continue
+        rid = repo.resolve().name
+        repo_records.append({"repo_id": rid, "repo_root": str(repo.resolve())})
+        _add(repo / "CLAUDE.md", "claude", "project", "instructions", True, rid, repo)
+        _add(repo / ".claude" / "CLAUDE.md", "claude", "project", "instructions", True, rid, repo)
+        for s_name in ("settings.json", "settings.local.json"):
+            _add(repo / ".claude" / s_name, "claude", "project", "settings", False, rid, repo)
+        if (repo / ".claude" / "rules").is_dir():
+            for md in sorted((repo / ".claude" / "rules").rglob("*.md")):
+                _add(md, "claude", "project", "rule", True, rid, repo)
+        for sub, kind in (("skills", "skill"), ("commands", "command")):
+            if (repo / ".claude" / sub).is_dir():
+                for md in sorted((repo / ".claude" / sub).rglob("*.md")):
+                    _add(md, "claude", "project", kind, False, rid, repo)
+        _add(repo / "AGENTS.md", "codex", "project", "instructions", True, rid, repo)
+        _add(repo / "AGENTS.override.md", "codex", "project", "instructions", True, rid, repo)
+        _add(repo / ".codex" / "config.toml", "codex", "project", "settings", False, rid, repo)
+        if (repo / ".codex" / "rules").is_dir():
+            for md in sorted((repo / ".codex" / "rules").rglob("*.md")):
+                _add(md, "codex", "project", "rule", True, rid, repo)
+        if (repo / ".codex" / "skills").is_dir():
+            for md in sorted((repo / ".codex" / "skills").rglob("*.md")):
+                _add(md, "codex", "project", "skill", False, rid, repo)
+
+    return {"artifacts": artifacts, "repos": repo_records}
+
+
+def _extract_directives(art: dict[str, Any]) -> list[dict[str, Any]]:
+    if art["kind"] not in ("instructions", "rule"):
+        return []
+    out: list[dict[str, Any]] = []
+    in_fence = False
+    for idx, raw in enumerate(art["_text"].splitlines(), start=1):
+        s = raw.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or not s or s.startswith("<!--"):
+            continue
+        if not (FORBID_RE.search(s) or REQUIRE_RE.search(s)):
+            continue
+        for clause in re.split(r"[;,.!?]|\b(?:instead|but|rather)\b", s):
+            c = clause.strip()
+            if len(c) < 6:
+                continue
+            cf, cr = bool(FORBID_RE.search(c)), bool(REQUIRE_RE.search(c))
+            if not (cf or cr):
+                continue
+            pol = "FORBID" if cf else "REQUIRE"
+            for topic_id, pat in RULE_TOPICS:
+                if pat.search(c):
+                    out.append({
+                        "topic": topic_id, "polarity": pol, "path": art["path"], "line": idx,
+                        "agent": art["agent"], "scope": art["scope"], "repo_id": art["repo_id"],
+                    })
+    return out
+
+
+def _extract_blocks(art: dict[str, Any]) -> list[dict[str, Any]]:
+    if art["kind"] not in ("instructions", "rule"):
+        return []
+    blocks: list[dict[str, Any]] = []
+    cur: list[str] = []
+    start_ln = 1
+    in_parity = False
+
+    def _flush(end_ln: int) -> None:
+        if not cur:
+            return
+        raw = "\n".join(cur).strip()
+        norm = _norm_block(raw)
+        if len(norm) >= 60:
+            blocks.append({
+                "path": art["path"], "agent": art["agent"], "scope": art["scope"], "repo_id": art["repo_id"],
+                "start_line": start_ln, "end_line": end_ln, "norm_sha": sha256_text(norm)[:12],
+                "tokens": est_tokens(raw), "words": _words(norm), "managed_parity": in_parity,
+            })
+
+    for idx, line in enumerate(art["_text"].splitlines(), start=1):
+        s = line.strip()
+        if PARITY_MARKER_BEGIN in s:
+            _flush(idx - 1)
+            cur, in_parity = [], True
+            continue
+        if PARITY_MARKER_END in s:
+            _flush(idx - 1)
+            cur, in_parity = [], False
+            continue
+        if not s or s.startswith("#"):
+            _flush(idx - 1)
+            cur, start_ln = [], idx + 1
+            continue
+        if not cur:
+            start_ln = idx
+        cur.append(s)
+    _flush(len(art["_text"].splitlines()))
+    return blocks
+
+
+def _repo_git_refs(repo_root: Path) -> set[str] | None:
+    if not (repo_root / ".git").exists():
+        return None
+    try:
+        res = subprocess.run(["git", "-C", str(repo_root), "show-ref"], capture_output=True, text=True, timeout=10)
+        if res.returncode != 0:
+            return None
+        names: set[str] = set()
+        for ln in res.stdout.splitlines():
+            parts = ln.strip().split()
+            if len(parts) == 2:
+                ref = parts[1]
+                for pfx in ("refs/heads/", "refs/remotes/origin/", "refs/remotes/"):
+                    if ref.startswith(pfx):
+                        names.add(ref[len(pfx):])
+                names.add(ref)
+        return names
+    except Exception:
+        return None
+
+
+def _audit_settings(art: dict[str, Any], home_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    contra: list[dict[str, Any]] = []
+    stale: list[dict[str, Any]] = []
+    hygiene: list[dict[str, Any]] = []
+    text = art["_text"]
+
+    if art["path"].endswith(".json"):
+        try:
+            obj = json.loads(text)
+        except Exception:
+            return contra, stale, hygiene
+        if not isinstance(obj, dict):
+            return contra, stale, hygiene
+        perms = obj.get("permissions") if isinstance(obj.get("permissions"), dict) else {}
+        allows = [str(x).strip() for x in (perms.get("allow") or []) if isinstance(x, str)]
+        denies = [str(x).strip() for x in (perms.get("deny") or []) if isinstance(x, str)]
+        for item in sorted(set(allows) & set(denies)):
+            contra.append({
+                "finding_type": "PERMISSION_ALLOW_DENY_CONFLICT", "severity": "HIGH",
+                "agent": art["agent"], "path": art["path"], "line": 1,
+                "rule_fingerprint": sha256_text(item)[:12],
+                "why_one_line": "Same permission pattern appears in both allow and deny lists.",
+            })
+        for item in allows:
+            if BROAD_PERM_RE.search(item):
+                hygiene.append({
+                    "finding_type": "BROAD_PERMISSION_RISK", "severity": "HIGH",
+                    "agent": art["agent"], "path": art["path"], "line": 1,
+                    "rule_fingerprint": sha256_text(item)[:12],
+                    "why_one_line": "Broad wildcard permission bypasses least-privilege guardrails.",
+                })
+
+        def _walk(node: Any) -> None:
+            if isinstance(node, dict):
+                cmd = node.get("command")
+                if isinstance(cmd, str):
+                    for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:py|sh|js|ts|rb|zsh|bash)", cmd):
+                        if PLACEHOLDER_RE.search(tok):
+                            continue
+                        cand = Path(tok.replace("~", str(home_dir))) if tok.startswith("~") else (
+                            (Path(art["repo_root"]) / tok) if (tok.startswith("./") and art["repo_root"]) else Path(tok)
+                        )
+                        if not cand.exists():
+                            stale.append({
+                                "finding_type": "STALE_HOOK_CMD", "severity": "HIGH",
+                                "agent": art["agent"], "path": art["path"], "line": 1,
+                                "missing_target_basename": Path(tok).name,
+                                "missing_target_fingerprint": sha256_text(tok)[:12],
+                                "why_one_line": "Hook points to a script path that does not exist on disk.",
+                            })
+                for v in node.values():
+                    _walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    _walk(v)
+
+        if "hooks" in obj:
+            _walk(obj["hooks"])
+
+    elif art["path"].endswith(".toml"):
+        if re.search(r'approval_policy\s*=\s*"never"', text, re.IGNORECASE):
+            hygiene.append({
+                "finding_type": "BROAD_PERMISSION_RISK", "severity": "MEDIUM",
+                "agent": art["agent"], "path": art["path"], "line": 1,
+                "rule_fingerprint": "codex_approval_never",
+                "why_one_line": "Codex approval_policy='never' disables confirmation guardrails.",
+            })
+        for idx, ln in enumerate(text.splitlines(), start=1):
+            for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:py|sh|js|ts|md)", ln):
+                if PLACEHOLDER_RE.search(tok):
+                    continue
+                cand = Path(tok.replace("~", str(home_dir))) if tok.startswith("~") else Path(tok)
+                if not cand.exists():
+                    stale.append({
+                        "finding_type": "STALE_HOOK_CMD", "severity": "HIGH",
+                        "agent": art["agent"], "path": art["path"], "line": idx,
+                        "missing_target_basename": Path(tok).name,
+                        "missing_target_fingerprint": sha256_text(tok)[:12],
+                        "why_one_line": "Codex config references a local path that does not exist on disk.",
+                    })
+    return contra, stale, hygiene
+
+
+def _scan_stale_refs(art: dict[str, Any], home_dir: Path, refs_cache: dict[str, set[str] | None]) -> list[dict[str, Any]]:
+    if art["kind"] not in ("instructions", "rule", "skill", "command"):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    base = Path(art["repo_root"]) if art["repo_root"] else Path(art["path"]).parent
+    repo_refs = refs_cache.get(art["repo_root"]) if art["repo_root"] else None
+    in_fence = False
+    for idx, line in enumerate(art["_text"].splitlines(), start=1):
+        s = line.strip()
+        if s.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or s.startswith("<!--"):
+            continue
+        for raw in BACKTICK_PATH_RE.findall(line) + MD_LINK_RE.findall(line):
+            cand = raw.strip().split("#", 1)[0].split(":", 1)[0].strip()
+            if not cand or cand in seen or PLACEHOLDER_RE.search(cand) or not LOCAL_PATH_HINT_RE.match(cand):
+                continue
+            resolved = (home_dir / cand[2:]) if cand.startswith("~/") else (Path(cand) if cand.startswith("/") else (base / cand))
+            alt = Path(art["path"]).parent / cand
+            if not resolved.exists() and not alt.exists():
+                seen.add(cand)
+                out.append({
+                    "finding_type": "STALE_FILE_REF", "severity": "MEDIUM",
+                    "agent": art["agent"], "path": art["path"], "line": idx,
+                    "missing_target_basename": Path(cand).name,
+                    "missing_target_fingerprint": sha256_text(cand)[:12],
+                    "why_one_line": "Rule references a local file path that no longer exists.",
+                })
+        if repo_refs is not None:
+            for m in BRANCH_REF_RE.finditer(line):
+                br = next((g for g in m.groups() if g), "").strip()
+                if br and br.lower() not in GENERIC_BRANCHES and not PLACEHOLDER_RE.search(br) and br not in repo_refs and f"br:{br}" not in seen:
+                    seen.add(f"br:{br}")
+                    out.append({
+                        "finding_type": "STALE_BRANCH_REF", "severity": "MEDIUM",
+                        "agent": art["agent"], "path": art["path"], "line": idx,
+                        "missing_target_basename": br,
+                        "missing_target_fingerprint": sha256_text(br)[:12],
+                        "why_one_line": "Rule references a Git branch not found in local or origin refs.",
+                    })
+    return out
+
+
+def audit_agent_environment(
+    *,
+    claude_dir: Path,
+    codex_dir: Path,
+    repos: list[Path],
+    home_dir: Path | None = None,
+    state_root: Path | None = None,
+    save_proposals: bool = True,
+) -> dict[str, Any]:
+    eff_home = home_dir if home_dir is not None else Path.home()
+    env = discover_agent_environment(claude_dir=claude_dir, codex_dir=codex_dir, repos=repos)
+    artifacts, repo_records = env["artifacts"], env["repos"]
+
+    all_directives = [d for art in artifacts for d in _extract_directives(art)]
+    contradictions: list[dict[str, Any]] = []
+    seen_c: set[tuple[str, str, str]] = set()
+    by_topic: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for d in all_directives:
+        by_topic[d["topic"]].append(d)
+
+    for topic, ds in sorted(by_topic.items()):
+        reqs = [d for d in ds if d["polarity"] == "REQUIRE"]
+        forbs = [d for d in ds if d["polarity"] == "FORBID"]
+        if reqs and forbs:
+            r0, f0 = reqs[0], forbs[0]
+            if r0["scope"] == "global" or f0["scope"] == "global" or r0["repo_id"] == f0["repo_id"]:
+                sig = (topic, r0["path"], f0["path"])
+                if sig not in seen_c:
+                    seen_c.add(sig)
+                    contradictions.append({
+                        "finding_type": "RULE_CONTRADICTION", "severity": "HIGH", "topic": topic,
+                        "scope": "cross_agent" if r0["agent"] != f0["agent"] else f"intra_{r0['agent']}",
+                        "primary_agent": r0["agent"], "primary_path": r0["path"], "primary_line": r0["line"],
+                        "secondary_agent": f0["agent"], "secondary_path": f0["path"], "secondary_line": f0["line"],
+                        "why_one_line": f"Conflicting directives on '{topic}' cause agent thrashing and rework.",
+                    })
+
+    for grp, topics in MUTUAL_EXCLUSION_GROUPS:
+        active = [(t, [d for d in by_topic.get(t, []) if d["polarity"] == "REQUIRE"][0]) for t in topics if any(d["polarity"] == "REQUIRE" for d in by_topic.get(t, []))]
+        if len(active) >= 2:
+            (t1, d1), (t2, d2) = active[0], active[1]
+            if d1["scope"] == "global" or d2["scope"] == "global" or d1["repo_id"] == d2["repo_id"]:
+                sig = (grp, d1["path"], d2["path"])
+                if sig not in seen_c:
+                    seen_c.add(sig)
+                    contradictions.append({
+                        "finding_type": "MUTUAL_EXCLUSION_CONFLICT", "severity": "HIGH", "topic": f"{t1}_vs_{t2}",
+                        "scope": "cross_agent" if d1["agent"] != d2["agent"] else f"intra_{d1['agent']}",
+                        "primary_agent": d1["agent"], "primary_path": d1["path"], "primary_line": d1["line"],
+                        "secondary_agent": d2["agent"], "secondary_path": d2["path"], "secondary_line": d2["line"],
+                        "why_one_line": f"Mutually exclusive tool choices ({t1} vs {t2}) contradict each other.",
+                    })
+
+    all_blocks = [b for art in artifacts for b in _extract_blocks(art)]
+    duplications: list[dict[str, Any]] = []
+    seen_d: set[tuple[str, str, int]] = set()
+    by_sha: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for b in all_blocks:
+        if not b["managed_parity"]:
+            by_sha[b["norm_sha"]].append(b)
+    for sha, blist in sorted(by_sha.items()):
+        if len(blist) < 2:
+            continue
+        ordered = sorted(blist, key=lambda x: (0 if x["scope"] == "global" else 1, x["path"], x["start_line"]))
+        canon = ordered[0]
+        for dup in ordered[1:]:
+            pk = (canon["path"], dup["path"], dup["start_line"])
+            if (dup["path"] == canon["path"] and dup["start_line"] == canon["start_line"]) or pk in seen_d:
+                continue
+            seen_d.add(pk)
+            same_ag = canon["agent"] == dup["agent"]
+            duplications.append({
+                "finding_type": "INTRA_AGENT_DUPLICATION" if same_ag else "CROSS_AGENT_RAW_DUPLICATION",
+                "severity": "MEDIUM" if same_ag else "LOW", "agent": dup["agent"], "block_fingerprint": sha,
+                "canonical_path": canon["path"], "canonical_start_line": canon["start_line"],
+                "duplicate_path": dup["path"], "duplicate_start_line": dup["start_line"], "duplicate_end_line": dup["end_line"],
+                "wasted_tokens": dup["tokens"] if same_ag else 0,
+                "why_one_line": "Duplicate block loaded multiple times inflates context tax." if same_ag else "Manual copy across Claude and Codex without parity marker risks drift.",
+            })
+
+    for i in range(len(all_blocks)):
+        for j in range(i + 1, len(all_blocks)):
+            a, b = all_blocks[i], all_blocks[j]
+            if a["agent"] != b["agent"] or a["path"] == b["path"] or a["norm_sha"] == b["norm_sha"] or a["managed_parity"] or b["managed_parity"]:
+                continue
+            sim = _jaccard(a["words"], b["words"])
+            pk = (a["path"], b["path"], b["start_line"])
+            if sim >= 0.85 and pk not in seen_d:
+                seen_d.add(pk)
+                duplications.append({
+                    "finding_type": "INTRA_AGENT_NEAR_DUPLICATION", "severity": "LOW", "agent": b["agent"],
+                    "similarity": round(sim, 3), "canonical_path": a["path"], "canonical_start_line": a["start_line"],
+                    "duplicate_path": b["path"], "duplicate_start_line": b["start_line"], "duplicate_end_line": b["end_line"],
+                    "wasted_tokens": b["tokens"],
+                    "why_one_line": "Near-duplicate rule block in same agent creates conflicting edits over time.",
+                })
+
+    refs_cache = {rr["repo_root"]: _repo_git_refs(Path(rr["repo_root"])) for rr in repo_records}
+    stale_refs: list[dict[str, Any]] = []
+    bloat_findings: list[dict[str, Any]] = []
+    for art in artifacts:
+        if art["kind"] == "settings":
+            c_s, s_s, b_s = _audit_settings(art, eff_home)
+            contradictions.extend(c_s)
+            stale_refs.extend(s_s)
+            bloat_findings.extend(b_s)
+        else:
+            stale_refs.extend(_scan_stale_refs(art, eff_home, refs_cache))
+
+    always_on_tokens = {"claude": 0, "codex": 0}
+    corpus = "\n".join(a["_text"].lower() for a in artifacts if a["kind"] in ("instructions", "rule", "settings"))
+    for art in artifacts:
+        if art["always_on"]:
+            always_on_tokens[art["agent"]] += art["tokens"]
+            if art["tokens"] > SINGLE_FILE_TOKEN_WARN:
+                bloat_findings.append({
+                    "finding_type": "ALWAYS_ON_FILE_OVERSIZED", "severity": "MEDIUM", "agent": art["agent"],
+                    "path": art["path"], "tokens": art["tokens"], "threshold_tokens": SINGLE_FILE_TOKEN_WARN,
+                    "why_one_line": "Always-loaded instruction file exceeds recommended token budget per turn.",
+                })
+        elif art["kind"] in ("skill", "command"):
+            slug = _skill_slug(art)
+            if slug and len(slug) >= 3 and slug not in corpus:
+                bloat_findings.append({
+                    "finding_type": "UNREFERENCED_SKILL_OR_COMMAND", "severity": "LOW", "agent": art["agent"],
+                    "path": art["path"], "skill_slug": slug, "tokens": art["tokens"],
+                    "evidence": "zero_static_refs_in_instructions_or_settings",
+                    "why_one_line": "Skill/command is never referenced in instructions or settings.",
+                })
+
+    for ag in ("claude", "codex"):
+        if always_on_tokens[ag] > TOTAL_ALWAYS_ON_TOKEN_WARN:
+            bloat_findings.append({
+                "finding_type": "ALWAYS_ON_TOTAL_BLOAT", "severity": "HIGH", "agent": ag,
+                "path": str(claude_dir if ag == "claude" else codex_dir), "tokens": always_on_tokens[ag],
+                "threshold_tokens": TOTAL_ALWAYS_ON_TOKEN_WARN,
+                "why_one_line": f"Total always-on context for {ag} exceeds {TOTAL_ALWAYS_ON_TOKEN_WARN} tokens per turn.",
+            })
+
+    parity_gaps: list[dict[str, Any]] = []
+    for rr in repo_records:
+        c_ins = [a for a in artifacts if a["repo_root"] == rr["repo_root"] and a["agent"] == "claude" and a["kind"] == "instructions"]
+        x_ins = [a for a in artifacts if a["repo_root"] == rr["repo_root"] and a["agent"] == "codex" and a["kind"] == "instructions"]
+        if c_ins and not x_ins:
+            parity_gaps.append({
+                "finding_type": "MISSING_AGENT_FILE_PARITY", "severity": "HIGH", "scope": "project",
+                "repo_id": rr["repo_id"], "repo_root": rr["repo_root"], "present_agent": "claude",
+                "present_path": c_ins[0]["path"], "missing_in_agent": "codex",
+                "expected_path": str(Path(rr["repo_root"]) / "AGENTS.md"),
+                "why_one_line": "Repo has CLAUDE.md but no AGENTS.md -- Codex runs without project rules.",
+            })
+        elif x_ins and not c_ins:
+            parity_gaps.append({
+                "finding_type": "MISSING_AGENT_FILE_PARITY", "severity": "HIGH", "scope": "project",
+                "repo_id": rr["repo_id"], "repo_root": rr["repo_root"], "present_agent": "codex",
+                "present_path": x_ins[0]["path"], "missing_in_agent": "claude",
+                "expected_path": str(Path(rr["repo_root"]) / "CLAUDE.md"),
+                "why_one_line": "Repo has AGENTS.md but no CLAUDE.md -- Claude Code runs without project rules.",
+            })
+
+    for sc_kind, rid, r_root in [("global", "", "")] + [("project", rr["repo_id"], rr["repo_root"]) for rr in repo_records]:
+        c_top = {d["topic"]: d for d in all_directives if d["agent"] == "claude" and d["scope"] == sc_kind and d["repo_id"] == rid}
+        x_top = {d["topic"]: d for d in all_directives if d["agent"] == "codex" and d["scope"] == sc_kind and d["repo_id"] == rid}
+        for t, d in sorted(c_top.items()):
+            if t not in x_top:
+                parity_gaps.append({
+                    "finding_type": "RULE_MISSING_IN_CODEX", "severity": "MEDIUM", "scope": sc_kind,
+                    "repo_id": rid, "repo_root": r_root, "topic": t, "polarity": d["polarity"],
+                    "source_agent": "claude", "source_path": d["path"], "source_line": d["line"], "missing_in_agent": "codex",
+                    "why_one_line": f"Rule topic '{t}' is enforced in Claude Code but missing in Codex.",
+                })
+        for t, d in sorted(x_top.items()):
+            if t not in c_top:
+                parity_gaps.append({
+                    "finding_type": "RULE_MISSING_IN_CLAUDE", "severity": "MEDIUM", "scope": sc_kind,
+                    "repo_id": rid, "repo_root": r_root, "topic": t, "polarity": d["polarity"],
+                    "source_agent": "codex", "source_path": d["path"], "source_line": d["line"], "missing_in_agent": "claude",
+                    "why_one_line": f"Rule topic '{t}' is enforced in Codex but missing in Claude Code.",
+                })
+
+    c_skills = {_skill_slug(a): a["path"] for a in artifacts if a["agent"] == "claude" and a["kind"] == "skill"}
+    x_skills = {_skill_slug(a): a["path"] for a in artifacts if a["agent"] == "codex" and a["kind"] == "skill"}
+    for slug, sp in sorted(c_skills.items()):
+        if slug and slug not in x_skills:
+            parity_gaps.append({
+                "finding_type": "SKILL_PARITY_GAP", "severity": "LOW", "scope": "global", "skill_slug": slug,
+                "source_agent": "claude", "source_path": sp, "missing_in_agent": "codex",
+                "why_one_line": f"Skill '{slug}' exists in Claude Code without a Codex counterpart.",
+            })
+    for slug, sp in sorted(x_skills.items()):
+        if slug and slug not in c_skills:
+            parity_gaps.append({
+                "finding_type": "SKILL_PARITY_GAP", "severity": "LOW", "scope": "global", "skill_slug": slug,
+                "source_agent": "codex", "source_path": sp, "missing_in_agent": "claude",
+                "why_one_line": f"Skill '{slug}' exists in Codex without a Claude Code counterpart.",
+            })
+
+    proposals = build_proposals(
+        artifacts=artifacts, contradictions=contradictions, duplications=duplications,
+        stale_refs=stale_refs, parity_gaps=parity_gaps, codex_dir=codex_dir, claude_dir=claude_dir,
+    )
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    p_dir = stage_proposals(proposals, run_id, state_root=state_root) if save_proposals else ""
+
+    return {
+        "schema_version": "fractalops_agent_env_audit_v1.6.0",
+        "version": VERSION,
+        "offline_only": True,
+        "privacy_guarantee": "PATHS_AND_FINDING_TYPES_ONLY_ZERO_RULE_CONTENT_EGRESS",
+        "run_id": run_id,
+        "proposals_dir": p_dir,
+        "surfaces_scanned": {
+            "claude_files": sum(1 for a in artifacts if a["agent"] == "claude"),
+            "codex_files": sum(1 for a in artifacts if a["agent"] == "codex"),
+            "repos_scanned": len(repo_records),
+            "claude_always_on_tokens": always_on_tokens["claude"],
+            "codex_always_on_tokens": always_on_tokens["codex"],
+        },
+        "summary": {
+            "contradictions": len(contradictions),
+            "duplications": len(duplications),
+            "stale_references": len(stale_refs),
+            "context_bloat_and_unused": len(bloat_findings),
+            "claude_codex_parity_gaps": len(parity_gaps),
+            "proposals_ready": len(proposals),
+            "always_on_tokens_claude": always_on_tokens["claude"],
+            "always_on_tokens_codex": always_on_tokens["codex"],
+        },
+        "contradictions": contradictions,
+        "duplications": duplications,
+        "stale_references": stale_refs,
+        "context_bloat_and_unused": bloat_findings,
+        "claude_codex_parity_gaps": parity_gaps,
+        "proposals": [
+            {
+                "id": p["id"], "target_path": p["target_path"], "finding_type": p["finding_type"],
+                "why_one_line": p["why_one_line"], "preserves_owner_rules": p["preserves_owner_rules"],
+                "requires_owner_deletion_confirm": p["requires_owner_deletion_confirm"],
+                "expected_impact": p["expected_impact"],
+                "diff_file": str(Path(p_dir) / "diffs" / f"{p['id']}.patch") if p_dir else "",
+            }
+            for p in proposals
+        ],
+        "inventory_paths": [
+            {"path": a["path"], "agent": a["agent"], "scope": a["scope"], "kind": a["kind"], "always_on": a["always_on"], "tokens": a["tokens"], "bytes": a["bytes"]}
+            for a in artifacts
+        ],
+    }
+
+
+def snapshot_before_after_metrics(
+    *, repo_dir: Path, claude_dir: Path, codex_dir: Path, repos: list[Path],
+    days: int = 14, include_home: bool = True, home_dir: Path | None = None, state_root: Path | None = None,
+) -> dict[str, Any]:
+    sc = build_scorecard(repo_dir, days=days, include_home=include_home)
+    env = audit_agent_environment(claude_dir=claude_dir, codex_dir=codex_dir, repos=repos, home_dir=home_dir, state_root=state_root, save_proposals=False)
+    sc["agent_env_summary"] = env["summary"]
+    return sc
+
+
+def compare_env_metrics(before_path: Path, after_path: Path) -> dict[str, Any]:
+    delta = compare_snapshots(before_path, after_path)
+    b_env = json.loads(before_path.read_text(encoding="utf-8")).get("agent_env_summary") or {}
+    a_env = json.loads(after_path.read_text(encoding="utf-8")).get("agent_env_summary") or {}
+    delta["agent_env_deltas"] = {
+        "contradictions_delta": int(a_env.get("contradictions", 0)) - int(b_env.get("contradictions", 0)),
+        "duplications_delta": int(a_env.get("duplications", 0)) - int(b_env.get("duplications", 0)),
+        "stale_references_delta": int(a_env.get("stale_references", 0)) - int(b_env.get("stale_references", 0)),
+        "claude_codex_parity_gaps_delta": int(a_env.get("claude_codex_parity_gaps", 0)) - int(b_env.get("claude_codex_parity_gaps", 0)),
+        "always_on_tokens_claude_delta": int(a_env.get("always_on_tokens_claude", 0)) - int(b_env.get("always_on_tokens_claude", 0)),
+        "always_on_tokens_codex_delta": int(a_env.get("always_on_tokens_codex", 0)) - int(b_env.get("always_on_tokens_codex", 0)),
+    }
+    return delta
+
+
+def run_self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="fops_env_audit_v160_") as tmp:
+        root = Path(tmp)
+        fake_home = root / "home"
+        c_dir, x_dir, s_root = fake_home / ".claude", fake_home / ".codex", fake_home / ".fractalops"
+        repo = root / "sample-app"
+        (c_dir / "rules").mkdir(parents=True)
+        (c_dir / "skills" / "deploy-guard").mkdir(parents=True)
+        (x_dir / "skills").mkdir(parents=True)
+        (repo / "src").mkdir(parents=True)
+
+        canary = "CANARY_SECRET_RULE_LINE_DO_NOT_LEAK_9911"
+        (x_dir / "auth.json").write_text('{"token": "' + canary + '"}', encoding="utf-8")
+        dup = "Always run full deterministic integration checks before opening any pull request and record the verification hash."
+        (c_dir / "CLAUDE.md").write_text(
+            "# Global Claude Rules\n"
+            "- Never use npm install; always use pnpm for workspace dependencies.\n"
+            "- Never force push to main.\n"
+            f"- {canary} must never appear in metadata reports.\n"
+            "- Check `./scripts/deleted_helper.py` before release.\n\n" + dup + "\n",
+            encoding="utf-8",
+        )
+        (c_dir / "rules" / "01_ci.md").write_text("# CI Rule\n\n" + dup + "\n", encoding="utf-8")
+        (c_dir / "skills" / "deploy-guard" / "SKILL.md").write_text("# Deploy Guard\nVerify.\n", encoding="utf-8")
+        (c_dir / "settings.json").write_text(json.dumps({
+            "permissions": {"allow": ["Bash(*)", "Bash(git status)"], "deny": ["Bash(git status)"]},
+            "hooks": {"PreToolUse": [{"command": "python3 ~/.claude/hooks/missing_guard.py"}]},
+        }), encoding="utf-8")
+        (repo / "CLAUDE.md").write_text("# Project Rules\n- Always use npm install for packages.\n", encoding="utf-8")
+        (x_dir / "AGENTS.md").write_text("# Global Codex Rules\n- Keep diffs small.\n", encoding="utf-8")
+
+        git_env = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@local", "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@local"}
+        subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True, env=git_env)
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True, env=git_env)
+        subprocess.run(["git", "-C", str(repo), "commit", "-m", "feat: init"], check=True, capture_output=True, env=git_env)
+
+        bf = root / "before.json"
+        bf.write_text(json.dumps(snapshot_before_after_metrics(repo_dir=repo, claude_dir=c_dir, codex_dir=x_dir, repos=[repo], include_home=False, home_dir=fake_home, state_root=s_root)), encoding="utf-8")
+
+        rep = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=[repo], home_dir=fake_home, state_root=s_root, save_proposals=True)
+        assert canary not in json.dumps(rep), "Rule content or secret leaked into metadata report!"
+        assert rep["summary"]["contradictions"] >= 2
+        assert rep["summary"]["duplications"] >= 1
+        assert rep["summary"]["stale_references"] >= 2
+        assert rep["summary"]["context_bloat_and_unused"] >= 2
+        assert rep["summary"]["claude_codex_parity_gaps"] >= 2
+
+        dedup_p = [p for p in rep["proposals"] if p["finding_type"] == "INTRA_AGENT_DUPLICATION"]
+        assert dedup_p
+        blk = apply_single_proposal(dedup_p[0]["id"], rep["run_id"], yes=True, confirm_owner_rule_change=False, state_root=s_root)
+        assert not blk["ok"] and blk["error"] == "OWNER_RULE_DELETION_GUARD_BLOCKED"
+
+        par_p = [p for p in rep["proposals"] if p["finding_type"] == "MISSING_AGENT_FILE_PARITY"]
+        assert par_p
+        pid = par_p[0]["id"]
+        assert "AGENTS.md" in show_local_proposal(pid, rep["run_id"], state_root=s_root)["unified_diff"]
+        assert not apply_single_proposal(pid, rep["run_id"], yes=False, state_root=s_root)["ok"]
+        app = apply_single_proposal(pid, rep["run_id"], yes=True, state_root=s_root)
+        assert app["ok"] and (repo / "AGENTS.md").is_file()
+
+        af = root / "after.json"
+        af.write_text(json.dumps(snapshot_before_after_metrics(repo_dir=repo, claude_dir=c_dir, codex_dir=x_dir, repos=[repo], include_home=False, home_dir=fake_home, state_root=s_root)), encoding="utf-8")
+        assert compare_env_metrics(bf, af)["agent_env_deltas"]["claude_codex_parity_gaps_delta"] == -1
+
+        rb = rollback_backup(app["backup_id"], yes=True, state_root=s_root)
+        assert rb["ok"] and not (repo / "AGENTS.md").exists()
+
+        print(json.dumps({
+            "self_test": "PASS", "version": VERSION, "offline_only": True,
+            "zero_content_in_report": True, "five_audit_categories_verified": True,
+            "owner_rule_deletion_guard_verified": True, "one_by_one_apply_and_rollback_verified": True,
+            "before_after_metrics_delta_verified": True,
+        }))
+    return 0
+
+
+def _resolve_repos(products_file: str, repos_csv: str) -> list[Path]:
+    repos: list[Path] = []
+    if products_file and Path(products_file).expanduser().is_file():
+        cfg = json.loads(Path(products_file).expanduser().read_text(encoding="utf-8"))
+        for p in cfg.get("products") or []:
+            rp = Path(str(p.get("repo_path") or "")).expanduser()
+            if rp.is_dir():
+                repos.append(rp.resolve())
+    if repos_csv:
+        for item in repos_csv.split(","):
+            rp = Path(item.strip()).expanduser()
+            if rp.is_dir() and rp.resolve() not in repos:
+                repos.append(rp.resolve())
+    if not repos and ((Path.cwd() / ".git").exists() or (Path.cwd() / "CLAUDE.md").is_file() or (Path.cwd() / "AGENTS.md").is_file()):
+        repos.append(Path.cwd().resolve())
+    return repos
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=f"FractalOps Agent Environment Auditor & Claude<->Codex Parity Engine (v{VERSION})")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--claude-dir", default="~/.claude")
+    parser.add_argument("--codex-dir", default="~/.codex")
+    parser.add_argument("--products-file", default="")
+    parser.add_argument("--repos", default="")
+    parser.add_argument("--show-proposal", default="")
+    parser.add_argument("--apply", default="")
+    parser.add_argument("--proposal-run", default="")
+    parser.add_argument("--yes", action="store_true")
+    parser.add_argument("--confirm-owner-rule-change", action="store_true")
+    parser.add_argument("--rollback", default="")
+    parser.add_argument("--snapshot-metrics", default="")
+    parser.add_argument("--compare-metrics", nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"))
+    parser.add_argument("--days", type=int, default=14)
+    args = parser.parse_args()
+
+    if args.self_test:
+        return run_self_test()
+    if args.compare_metrics:
+        print(json.dumps(compare_env_metrics(Path(args.compare_metrics[0]), Path(args.compare_metrics[1])), indent=2))
+        return 0
+    if args.show_proposal:
+        print(json.dumps(show_local_proposal(args.show_proposal, args.proposal_run), indent=2))
+        return 0
+    if args.apply:
+        res = apply_single_proposal(args.apply, args.proposal_run, yes=args.yes, confirm_owner_rule_change=args.confirm_owner_rule_change)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+    if args.rollback:
+        res = rollback_backup(args.rollback, yes=args.yes)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
+
+    c_dir, x_dir = Path(args.claude_dir).expanduser(), Path(args.codex_dir).expanduser()
+    pf = args.products_file or (str(Path.home() / "FractalOps" / "products.json") if (Path.home() / "FractalOps" / "products.json").is_file() else "")
+    repos = _resolve_repos(pf, args.repos)
+    if args.snapshot_metrics:
+        snap = snapshot_before_after_metrics(repo_dir=(repos[0] if repos else Path.cwd()), claude_dir=c_dir, codex_dir=x_dir, repos=repos, days=args.days)
+        out = Path(args.snapshot_metrics).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(snap, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(snap, indent=2))
+        return 0
+    print(json.dumps(audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

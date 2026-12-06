@@ -26,6 +26,7 @@ SIBLING_SCRIPTS = Path(__file__).resolve().parent
 if str(SIBLING_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SIBLING_SCRIPTS))
 
+from fops_agent_env_audit import audit_agent_environment  # noqa: E402
 from fops_cto_diagnose import diagnose  # noqa: E402
 from fops_cross_repo_coupling import analyze_cross_repo_coupling  # noqa: E402
 from fops_delivery_audit import build_delivery_report  # noqa: E402
@@ -35,7 +36,7 @@ from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.5.4"
+VERSION = "1.6.0"
 
 TOOLS = [
     {
@@ -121,6 +122,18 @@ TOOLS = [
             },
         },
     },
+    {
+        "name": "fops_agent_env_audit",
+        "description": "Zero-egress Read-Only Claude Code + Codex Agent Environment Auditor (contradictions, duplications, stale refs, context bloat, Claude<->Codex parity gaps). Returns ONLY paths & finding types; stages local per-file diff proposals.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "claude_dir": {"type": "string", "default": "~/.claude"},
+                "codex_dir": {"type": "string", "default": "~/.codex"},
+                "repos": {"type": "array", "items": {"type": "string"}, "default": []},
+            },
+        },
+    },
 ]
 
 
@@ -184,6 +197,12 @@ def handle_request(req: dict) -> dict | None:
                 )
             else:
                 res = {"ok": True, "note": "No ~/FractalOps/products.json found."}
+        elif name == "fops_agent_env_audit":
+            c_dir = Path(str(args.get("claude_dir") or "~/.claude")).expanduser()
+            x_dir = Path(str(args.get("codex_dir") or "~/.codex")).expanduser()
+            raw_repos = args.get("repos") or []
+            repo_paths = [Path(str(r)).expanduser().resolve() for r in raw_repos if Path(str(r)).expanduser().is_dir()]
+            res = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repo_paths, save_proposals=True)
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
         return {
@@ -205,7 +224,7 @@ def run_self_test() -> int:
         "params": {"name": "fops_egress_preview", "arguments": {"text": f"token={synth_tok}"}},
     })
     assert r_init and r_init["result"]["serverInfo"]["version"] == VERSION
-    assert r_list and len(r_list["result"]["tools"]) == 8
+    assert r_list and len(r_list["result"]["tools"]) == 9
     assert r_prev and synth_tok not in r_prev["result"]["content"][0]["text"]
     print(json.dumps({
         "self_test": "PASS",
