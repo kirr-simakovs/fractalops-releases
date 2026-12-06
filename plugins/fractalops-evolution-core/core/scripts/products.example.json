@@ -1,4 +1,5 @@
 {
+  "safety_guard_patterns": ["active_runs_present", "candidate_not_fresh"],
   "products": [
     {
       "id": "product-core",
@@ -8,6 +9,7 @@
       "fetch_origin": true,
       "shared_db_group": "main_postgres",
       "shared_db_owner": true,
+      "migrations_mode": "owner",
       "endpoints": {
         "api_health": "https://api.example.com/health"
       },
@@ -24,18 +26,38 @@
       "deploy_workflow": "deploy.yml"
     },
     {
-      "id": "product-web",
-      "repo_path": "~/repos/product-web",
-      "gh_repo": "owner/product-web",
+      "id": "product-mirror",
+      "repo_path": "~/repos/product-mirror",
+      "gh_repo": "owner/product-mirror",
       "branch": "main",
       "fetch_origin": true,
       "shared_db_group": "main_postgres",
+      "migrations_mode": "mirror",
       "depends_on": ["product-core"],
       "endpoints": {
         "web_login": "https://app.example.com/login"
       },
       "non_deploy_paths": ["*.md", "docs/**", ".github/**", "README*", "LICENSE*"],
       "deploy_workflow": "deploy.yml"
+    },
+    {
+      "id": "product-consumer",
+      "repo_path": "~/repos/product-consumer",
+      "gh_repo": "owner/product-consumer",
+      "branch": "main",
+      "shared_db_group": "main_postgres",
+      "migrations_mode": "consumer",
+      "schema_check_only": true,
+      "depends_on": ["product-core"],
+      "deploy_workflow": "deploy.yml"
+    }
+  ],
+  "shared_code_mirrors": [
+    {
+      "name": "core-to-mirror-shared",
+      "from": "product-core",
+      "to": "product-mirror",
+      "paths": ["src/shared/"]
     }
   ]
 }

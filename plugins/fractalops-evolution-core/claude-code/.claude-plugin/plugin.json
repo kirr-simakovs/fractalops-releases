@@ -1,6 +1,6 @@
 {
   "name": "fractalops-evolution",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Zero-egress Prescriptive Fractional AI CTO & Delivery Integrity plugin (v1.3.0) for Claude Code, OpenAI Codex, Cursor, Grok Builder, VS Code, Google Antigravity, and MCP. Includes Delivery/Zombie-PR/Anti-Band-Aid Engine (INV-DONE-EQUALS-LIVE-SHA), mandatory local FOPS_EGRESS_AUDIT=1 pre-merge /council scrubber, and local Data-Driven Evolution telemetry.",
   "author": {
     "name": "Kirr Simakovs",

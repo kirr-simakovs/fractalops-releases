@@ -44,7 +44,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 DEFAULT_NON_DEPLOY_PATHS = [
     "*.md",
@@ -73,7 +73,9 @@ LOG_SECRET_RE = re.compile(
     re.I,
 )
 SAFETY_GUARD_RE = re.compile(
-    r"(?:active\s+runs?|in\s+progress|concurrency|lock|guard|untouched|prod\s+not\s+touched|skipping\s+deploy|busy|cooldown|\u0437\u0430\u0449\u0438\u0442|\u0430\u043a\u0442\u0438\u0432\u043d\w*\s+\u043f\u0440\u043e\u0433\u043e\u043d)",
+    r"(?:active[_ -]runs?(?:[_ -]present)?|candidate[_ -]not[_ -]fresh|in[_ -]progress|release[_ -]stopped|"
+    r"concurrency|lock(?:ed)?|guard|untouched|prod[_ -]not[_ -]touched|skipping[_ -]deploy|busy|cooldown|"
+    r"\u0437\u0430\u0449\u0438\u0442|\u0430\u043a\u0442\u0438\u0432\u043d\w*\s+\u043f\u0440\u043e\u0433\u043e\u043d)",
     re.I,
 )
 
@@ -372,10 +374,31 @@ def extract_failed_log_excerpt(raw_log: str, max_chars: int = 220) -> str:
     return joined[:max_chars].rstrip() + ("..." if len(joined) > max_chars else "")
 
 
+def _matches_safety_guard(text: str, extra_patterns: list[str] | None = None) -> bool:
+    if not text:
+        return False
+    if SAFETY_GUARD_RE.search(text):
+        return True
+    low = text.lower()
+    for pat in (extra_patterns or []):
+        p = str(pat).strip()
+        if not p:
+            continue
+        if p.lower() in low:
+            return True
+        try:
+            if re.search(p, text, re.I):
+                return True
+        except re.error:
+            pass
+    return False
+
+
 def summarize_deploy_run(
     run_obj: dict[str, Any],
     jobs: list[dict[str, Any]] | None = None,
     failed_log_text: str = "",
+    safety_guard_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     status = str(run_obj.get("status") or "").lower()
     conclusion = str(run_obj.get("conclusion") or "").lower()
@@ -404,7 +427,7 @@ def summarize_deploy_run(
             step_reason = f"{run_obj.get('workflowName') or run_obj.get('name') or 'deploy'} ({conclusion or status or 'unknown'})"
 
         error_excerpt = extract_failed_log_excerpt(failed_log_text, max_chars=220)
-        if error_excerpt and SAFETY_GUARD_RE.search(error_excerpt):
+        if error_excerpt and _matches_safety_guard(error_excerpt, safety_guard_patterns):
             stop_category = "SAFETY_GUARD_RETRYABLE"
         elif error_excerpt:
             stop_category = "BUILD_OR_DEPLOY_ERROR"
@@ -432,6 +455,7 @@ def fetch_last_deploy_run_readonly(
     gh_repo: str,
     branch: str = "main",
     workflow_hint: str = "",
+    safety_guard_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     if _offline_mode() or not gh_repo or not SAFE_SLUG_RE.match(gh_repo) or not SAFE_BRANCH_RE.match(branch):
         return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "", "error_excerpt": ""}
@@ -532,7 +556,12 @@ def fetch_last_deploy_run_readonly(
         if rc_l == 0 and out_l:
             failed_log_text = out_l[-65536:]
 
-    return summarize_deploy_run(chosen, jobs=jobs, failed_log_text=failed_log_text)
+    return summarize_deploy_run(
+        chosen,
+        jobs=jobs,
+        failed_log_text=failed_log_text,
+        safety_guard_patterns=safety_guard_patterns,
+    )
 
 
 def audit_single_product(
@@ -543,6 +572,7 @@ def audit_single_product(
     check_gh_runs: bool = False,
     allow_fetch: bool = False,
     cli_non_deploy_paths: list[str] | None = None,
+    global_safety_guard_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     pid = str(prod.get("id") or prod.get("name") or "product")
     repo_path = Path(str(prod.get("repo_path") or ".")).expanduser().resolve()
@@ -580,6 +610,10 @@ def audit_single_product(
                 excluded_machines.extend(f_res["excluded_machines"])
                 warnings.extend(f_res["warnings"])
 
+    safety_patterns: list[str] = list(global_safety_guard_patterns or [])
+    if isinstance(prod.get("safety_guard_patterns"), list):
+        safety_patterns.extend(str(x) for x in prod["safety_guard_patterns"] if str(x).strip())
+
     deploy_run = {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "", "error_excerpt": ""}
     if isinstance(prod.get("deploy_run_snapshot"), dict):
         snap = prod["deploy_run_snapshot"]
@@ -587,10 +621,14 @@ def audit_single_product(
             snap.get("run", snap),
             jobs=snap.get("jobs"),
             failed_log_text=str(snap.get("failed_log_text") or ""),
+            safety_guard_patterns=safety_patterns,
         )
     elif check_gh_runs and gh_repo:
         deploy_run = fetch_last_deploy_run_readonly(
-            gh_repo, branch=branch, workflow_hint=str(prod.get("deploy_workflow") or "")
+            gh_repo,
+            branch=branch,
+            workflow_hint=str(prod.get("deploy_workflow") or ""),
+            safety_guard_patterns=safety_patterns,
         )
 
     if not main_info.get("ok"):
@@ -722,6 +760,7 @@ def audit_products_portfolio(
     products = products_cfg.get("products") if isinstance(products_cfg, dict) else []
     if not isinstance(products, list):
         products = []
+    global_sg = list(products_cfg.get("safety_guard_patterns") or []) if isinstance(products_cfg, dict) else []
     results = [
         audit_single_product(
             p,
@@ -730,6 +769,7 @@ def audit_products_portfolio(
             check_gh_runs=check_gh_runs,
             allow_fetch=allow_fetch,
             cli_non_deploy_paths=cli_non_deploy_paths,
+            global_safety_guard_patterns=global_sg,
         )
         for p in products
         if isinstance(p, dict)
@@ -975,10 +1015,11 @@ def run_self_test() -> int:
                             }
                         ],
                         "failed_log_text": (
-                            "deploy-prod\tsafety-gate-check\t2026-12-06T17:00:01Z Active runs in progress (token Bearer topsecret1234567890), prod untouched\n"
+                            "deploy-prod\tsafety-gate-check\t2026-12-06T17:00:01Z Release stopped: active_runs_present (token Bearer topsecret1234567890)\n"
                             "deploy-prod\tsafety-gate-check\t2026-12-06T17:00:02Z ##[error]Process completed with exit code 1.\n"
                         ),
                     },
+                    "safety_guard_patterns": ["active_runs_present", "candidate_not_fresh"],
                 },
             ]
         }
@@ -996,9 +1037,16 @@ def run_self_test() -> int:
         assert len(c_res["excluded_machines"]) == 1 and c_res["excluded_machines"][0]["machine"] == "redis-custom"
         assert c_res["deploy_run"]["stop_step"] == "deploy-prod / safety-gate-check (failure)"
         assert c_res["deploy_run"]["stop_category"] == "SAFETY_GUARD_RETRYABLE"
-        assert "Active runs in progress" in c_res["deploy_run"]["error_excerpt"]
+        assert "active_runs_present" in c_res["deploy_run"]["error_excerpt"]
         assert "topsecret1234567890" not in c_res["deploy_run"]["error_excerpt"]
         assert "[REDACTED]" in c_res["deploy_run"]["error_excerpt"]
+        # Verify custom safety_guard_patterns matches non-builtin token too
+        custom_dr = summarize_deploy_run(
+            {"status": "completed", "conclusion": "failure", "name": "deploy"},
+            failed_log_text="##[error]abort: custom_window_freeze_token",
+            safety_guard_patterns=["custom_window_freeze_token"],
+        )
+        assert custom_dr["stop_category"] == "SAFETY_GUARD_RETRYABLE"
 
         # 4. Task Delivery Ledger + Hard Done Gate + Daily Stuck Digest
         ledger = root / "task_ledger.jsonl"
