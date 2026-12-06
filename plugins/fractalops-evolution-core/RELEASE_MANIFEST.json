@@ -8,12 +8,18 @@
   "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.6.3.zip",
   "cdn_release_zip_sha256": "ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200",
   "third_party_runtime_deps": [],
-  "file_count": 62,
+  "file_count": 78,
   "files": [
     {
+      "path": ".claude-plugin/plugin.json",
+      "bytes": 924,
+      "sha256": "62ac28d506468f13b9dca4c0c37d28fdb9080e4230a898122a47e36db4fa0ebb",
+      "spdx": "Apache-2.0"
+    },
+    {
       "path": "AGENT_INDEX.json",
-      "bytes": 2031,
-      "sha256": "7bffb6652157b050a1edae9556718502c04fdc2d753b4e395848128449e8bced",
+      "bytes": 2399,
+      "sha256": "302ec218b7c251b5bfc69225b67db557497186013a8d1da100e5486c89ea9201",
       "spdx": "Apache-2.0"
     },
     {
@@ -185,6 +191,78 @@
       "spdx": "Apache-2.0"
     },
     {
+      "path": "commands/advise.md",
+      "bytes": 1984,
+      "sha256": "c9f4dc234225c312e2bff6890625aa782e959611057d08d91e16a17e61d26b48",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/audit.md",
+      "bytes": 724,
+      "sha256": "7b8b2f9345ad6c2108329f31681c128e2c796f83b1a55711198865dbe93002b7",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/catalog.md",
+      "bytes": 1443,
+      "sha256": "6ba5a4a37600664274a0adb086f89f406fa6acb19812c83218892d2bd4280947",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/council.md",
+      "bytes": 641,
+      "sha256": "04eb03999850fe652d8f25d6f71b2034809ac17a67ef8807c8bca72b2b7cd84e",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/cross-repo-coupling.md",
+      "bytes": 2249,
+      "sha256": "63ada15e00cb7e3b9f80409c22b0693d1adc41b487cccffc0b202fe635269473",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/delivery-audit.md",
+      "bytes": 1220,
+      "sha256": "bcae1be2481a6531fcf06bb076c9dcea5e2ee24fe882f74bb42b2ac733a5e20f",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/done-gate.md",
+      "bytes": 1510,
+      "sha256": "48831918831941361e1ee241e9f3c0db3d4d5a437c0ec0907451745036d1a713",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/env-audit.md",
+      "bytes": 2292,
+      "sha256": "e1356f1e03b9c53885338afbd993a9e0f2a2110fe54771b0dc8cb2214ff4b3f6",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/evolve.md",
+      "bytes": 784,
+      "sha256": "0adb9e6637df5da4616448eab0238f22520ed3e2e6b438360056fb1bdef3f72d",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/hub.md",
+      "bytes": 1628,
+      "sha256": "46a85de66c27736bff38678cea6a85f888db48ce77787b349546c093780df4b0",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/metrics.md",
+      "bytes": 1035,
+      "sha256": "a41642077864068c3b0738e5371ffdc98ad07e21dff772247cf7233b7e3cebd1",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "commands/sync.md",
+      "bytes": 793,
+      "sha256": "c3e48d224ac44656911bf90403891f5d5252377ca14c523dd8a78b9b717316a4",
+      "spdx": "Apache-2.0"
+    },
+    {
       "path": "core/scripts/atomic_journal.py",
       "bytes": 5387,
       "sha256": "5eaf1e6447f606b1ab760d25de3d10c2f94f2ad3903bb556f9729944c9e5d643",
@@ -275,6 +353,12 @@
       "spdx": "Apache-2.0"
     },
     {
+      "path": "glama.json",
+      "bytes": 104,
+      "sha256": "a8d1c43bb46214afebb44f3191e0b9ae3c084732643eabce5b2ad2116a04f668",
+      "spdx": "Apache-2.0"
+    },
+    {
       "path": "marketplace/evolution-feed.json",
       "bytes": 5603,
       "sha256": "41744b41dc14260db7725c3ff0389e3c937e8191b297f9d839db1384334abeff",
@@ -344,6 +428,18 @@
       "path": "playbooks/08_premerge_adversarial_council_egress_guard.md",
       "bytes": 1534,
       "sha256": "7481531abdda23c68d340a347b583b2bd74d324e10eaf39e466a8a64a54316e7",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "server.json",
+      "bytes": 968,
+      "sha256": "2260966b68f9b01edf29e9b721405300e63c24997e688a952ca25caee1fa36c2",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "skills/fractalops-evolution/SKILL.md",
+      "bytes": 1412,
+      "sha256": "bd243d16ab92d9654a91b0fad95bdbd4b29648a463a9037f251627145365cf61",
       "spdx": "Apache-2.0"
     },
     {

@@ -1,12 +1,17 @@
 ## FractalOps Evolution (`v1.6.3` — Apache-2.0 `$0` Local Core & 9-Tool Zero-Egress MCP Server)
 
-> **60-Second Install & Local Self-Test (Claude Code, OpenAI Codex, Cursor, VS Code, Google Antigravity 2):**
+> **Native Claude Code Marketplace Install (2 Commands, `$0` Forever):**
+> ```text
+> /plugin marketplace add kirr-simakovs/fractalops-releases
+> /plugin install fractalops-evolution@fractalops
+> ```
+> **60-Second Standalone CLI & Zero-Egress Self-Test (Claude Code, OpenAI Codex, Cursor, VS Code, Google Antigravity 2):**
 > ```bash
 > git clone --depth 1 https://github.com/kirr-simakovs/fractalops-releases.git
 > cd fractalops-releases/plugins/fractalops-evolution-core
 > FOPS_OFFLINE_ONLY=1 python3 -B -W error core/scripts/fops_agent_env_audit.py --self-test
 > ```
-> **MCP Config (`mcp.json`):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
+> **MCP Config (`mcp.json` / [`server.json`](./server.json) / [`glama.json`](./glama.json)):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
 
 - **What it solves locally (`$0` forever, Python 3.9+ stdlib only, zero telemetry):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`git ls-tree` + `git cat-file --batch`) with **`11/11` offline self-tests PASS**.
 - **Human & Agentic Discovery Hub:**

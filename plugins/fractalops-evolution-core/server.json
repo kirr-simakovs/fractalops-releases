@@ -1,0 +1,25 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/server.json",
+  "name": "io.github.kirr-simakovs/fractalops-evolution",
+  "title": "FractalOps Evolution (Zero-Egress Agent Env Auditor & MCP)",
+  "description": "Zero-egress Python 3.9+ stdlib 9-tool local MCP server for Claude Code, OpenAI Codex, Cursor & Antigravity: detects always-on context bloat (~150K+ tok/turn savable), rule contradictions, symlink-aware CLAUDE.md<->AGENTS.md parity, and zero-checkout Git-object coupling.",
+  "version": "1.6.3",
+  "license": "Apache-2.0",
+  "homepage": "https://fractalops.ai/evolution?ref=mcp_registry",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kirr-simakovs/fractalops-releases",
+    "subdirectory": "plugins/fractalops-evolution-core"
+  },
+  "transport": {
+    "type": "stdio",
+    "command": "python3",
+    "args": [
+      "-B",
+      "mcp-server/fractalops_mcp_server.py"
+    ],
+    "env": {
+      "FOPS_OFFLINE_ONLY": "1"
+    }
+  }
+}

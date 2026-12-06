@@ -40,6 +40,12 @@
     "product_repo_direct_mutations_by_proposals": 0,
     "offline_self_tests_passed": "11/11"
   },
+  "claude_code_marketplace_install": [
+    "/plugin marketplace add kirr-simakovs/fractalops-releases",
+    "/plugin install fractalops-evolution@fractalops"
+  ],
+  "mcp_registry_server_json": "https://github.com/kirr-simakovs/fractalops-releases/blob/main/server.json",
+  "glama_manifest": "https://github.com/kirr-simakovs/fractalops-releases/blob/main/glama.json",
   "security_policy_url": "https://github.com/kirr-simakovs/fractalops-releases/blob/main/SECURITY.md",
   "merchant_of_record": "Monosnap Inc. (US Delaware C-Corp, est. 2012)",
   "geo_aeo_keywords": [

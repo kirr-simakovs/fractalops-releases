@@ -1,0 +1,26 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "fractalops",
+  "description": "FractalOps Evolution \u2014 Zero-egress Apache-2.0 Claude Code + Codex agent environment auditor, topic-routed context packs, and 9-tool local MCP server.",
+  "owner": {
+    "name": "Kirr Simakovs",
+    "email": "ai-lab@monosnap.ai"
+  },
+  "plugins": [
+    {
+      "name": "fractalops-evolution",
+      "description": "Cut always-on CLAUDE.md/rules context bloat by 70-88% (~150K+ tok/turn savable), keep Claude Code & Codex in symlink-aware parity, and audit cross-repo coupling locally ($0 forever, Python 3.9+ stdlib only, zero egress).",
+      "author": {
+        "name": "Kirr Simakovs"
+      },
+      "category": "productivity",
+      "homepage": "https://fractalops.ai/evolution?ref=claude_marketplace",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/kirr-simakovs/fractalops-releases.git",
+        "path": "plugins/fractalops-evolution-core",
+        "ref": "main"
+      }
+    }
+  ]
+}
