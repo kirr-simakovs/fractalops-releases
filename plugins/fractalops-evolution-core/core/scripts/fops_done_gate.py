@@ -44,7 +44,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 DEFAULT_NON_DEPLOY_PATHS = [
     "*.md",
@@ -63,8 +63,19 @@ FLY_GENERIC_SHA_RE = re.compile(r"(?:^|[^0-9a-f])(?:ci-|sha-|git-|rev-)?([0-9a-f
 SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 SAFE_APP_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 SAFE_BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+SAFE_WORKFLOW_RE = re.compile(r"^[A-Za-z0-9._ /\-]{1,120}$")
 SAFE_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 BLOCKED_HOST_RE = re.compile(r"^https?://(?:169\.254\.169\.254|metadata\.google\.internal|\[::1\]|0\.0\.0\.0)", re.I)
+LOG_SECRET_RE = re.compile(
+    r"(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|rk_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}|"
+    r"gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|"
+    r"Bearer\s+[A-Za-z0-9._~+/=-]{12,}|(?:postgres|mysql|redis|mongodb|https?)://[^\s:@/]+:[^\s@/]+@)",
+    re.I,
+)
+SAFETY_GUARD_RE = re.compile(
+    r"(?:active\s+runs?|in\s+progress|concurrency|lock|guard|untouched|prod\s+not\s+touched|skipping\s+deploy|busy|cooldown|\u0437\u0430\u0449\u0438\u0442|\u0430\u043a\u0442\u0438\u0432\u043d\w*\s+\u043f\u0440\u043e\u0433\u043e\u043d)",
+    re.I,
+)
 
 
 def _offline_mode() -> bool:
@@ -319,11 +330,60 @@ def fetch_fly_machines_readonly(fly_cfg: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def summarize_deploy_run(run_obj: dict[str, Any], jobs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def extract_failed_log_excerpt(raw_log: str, max_chars: int = 220) -> str:
+    if not raw_log:
+        return ""
+    lines = [ln.strip() for ln in raw_log.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+
+    def _clean_line(s: str) -> str:
+        # Strip GitHub Actions job\tstep\ttimestamp prefix when present
+        parts = s.split("\t")
+        body = parts[-1] if len(parts) >= 3 else s
+        body = re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+", "", body)
+        body = re.sub(r"^##\[(?:error|warning)\]\s*", "", body, flags=re.I)
+        body = LOG_SECRET_RE.sub("[REDACTED]", body)
+        return " ".join(body.split())
+
+    err_indices = [i for i, ln in enumerate(lines) if "##[error]" in ln.lower()]
+    picked: list[str] = []
+    if err_indices:
+        # Take the last 1-2 ##[error] lines plus 1 informative preceding line if generic exit code
+        last_idx = err_indices[-1]
+        last_clean = _clean_line(lines[last_idx])
+        if last_idx > 0 and ("process completed with exit code" in last_clean.lower() or len(last_clean) < 36):
+            prev_clean = _clean_line(lines[last_idx - 1])
+            if prev_clean and prev_clean != last_clean:
+                picked.append(prev_clean)
+        if len(err_indices) >= 2:
+            prev_err = _clean_line(lines[err_indices[-2]])
+            if prev_err and prev_err not in picked and prev_err != last_clean:
+                picked.append(prev_err)
+        if last_clean and last_clean not in picked:
+            picked.append(last_clean)
+    else:
+        for ln in lines[-2:]:
+            c = _clean_line(ln)
+            if c and c not in picked:
+                picked.append(c)
+
+    joined = " | ".join(picked[-2:])
+    return joined[:max_chars].rstrip() + ("..." if len(joined) > max_chars else "")
+
+
+def summarize_deploy_run(
+    run_obj: dict[str, Any],
+    jobs: list[dict[str, Any]] | None = None,
+    failed_log_text: str = "",
+) -> dict[str, Any]:
     status = str(run_obj.get("status") or "").lower()
     conclusion = str(run_obj.get("conclusion") or "").lower()
     is_green = status == "completed" and conclusion == "success"
-    stop_reason = ""
+    step_reason = ""
+    error_excerpt = ""
+    stop_category = "OK" if is_green else "DEPLOY_FAILURE"
+
     if not is_green:
         for job in (jobs or []):
             if not isinstance(job, dict):
@@ -338,10 +398,18 @@ def summarize_deploy_run(run_obj: dict[str, Any], jobs: list[dict[str, Any]] | N
                         failed_step = str(st.get("name") or "")
                         break
                 tag = j_conc or j_stat
-                stop_reason = f"{j_name} / {failed_step} ({tag})" if failed_step else f"{j_name} ({tag})"
+                step_reason = f"{j_name} / {failed_step} ({tag})" if failed_step else f"{j_name} ({tag})"
                 break
-        if not stop_reason:
-            stop_reason = f"{run_obj.get('workflowName') or run_obj.get('name') or 'deploy'} ({conclusion or status or 'unknown'})"
+        if not step_reason:
+            step_reason = f"{run_obj.get('workflowName') or run_obj.get('name') or 'deploy'} ({conclusion or status or 'unknown'})"
+
+        error_excerpt = extract_failed_log_excerpt(failed_log_text, max_chars=220)
+        if error_excerpt and SAFETY_GUARD_RE.search(error_excerpt):
+            stop_category = "SAFETY_GUARD_RETRYABLE"
+        elif error_excerpt:
+            stop_category = "BUILD_OR_DEPLOY_ERROR"
+
+    stop_reason = f"{step_reason}: {error_excerpt}" if (step_reason and error_excerpt) else step_reason
 
     return {
         "checked": True,
@@ -353,6 +421,9 @@ def summarize_deploy_run(run_obj: dict[str, Any], jobs: list[dict[str, Any]] | N
         "conclusion": conclusion,
         "deploy_green": is_green,
         "run_url": run_obj.get("url") or "",
+        "stop_step": step_reason,
+        "error_excerpt": error_excerpt,
+        "stop_category": stop_category,
         "stop_reason": stop_reason,
     }
 
@@ -363,49 +434,87 @@ def fetch_last_deploy_run_readonly(
     workflow_hint: str = "",
 ) -> dict[str, Any]:
     if _offline_mode() or not gh_repo or not SAFE_SLUG_RE.match(gh_repo) or not SAFE_BRANCH_RE.match(branch):
-        return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": ""}
+        return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "", "error_excerpt": ""}
 
-    rc, out, err = _run_ro(
-        [
-            "gh", "run", "list",
-            "--repo", gh_repo,
-            "--branch", branch,
-            "--limit", "10",
-            "--json", "databaseId,name,workflowName,displayTitle,status,conclusion,url,headSha,createdAt",
-        ],
-        timeout=15,
-    )
-    if rc != 0:
-        return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": (err.strip() or "gh_run_list_failed")[:120]}
-
-    try:
-        runs = json.loads(out)
-    except json.JSONDecodeError:
-        return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "gh_run_json_error"}
-    if not isinstance(runs, list) or not runs:
-        return {"checked": True, "deploy_green": None, "run_url": "", "stop_reason": "no_workflow_runs_found"}
-
-    hint = workflow_hint.strip().lower()
-    chosen = None
+    hint = workflow_hint.strip()
     if hint:
-        for r in runs:
-            hay = f"{r.get('workflowName', '')} {r.get('name', '')}".lower()
-            if hint in hay:
-                chosen = r
-                break
-    if chosen is None:
-        for r in runs:
-            hay = f"{r.get('workflowName', '')} {r.get('name', '')}".lower()
-            if any(k in hay for k in ("deploy", "release", "prod", "ship")):
-                chosen = r
-                break
-    if chosen is None:
+        if not SAFE_WORKFLOW_RE.match(hint):
+            return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "invalid_deploy_workflow_name", "error_excerpt": ""}
+        # Bug #1 fix: query the exact workflow directly (never eclipsed by hourly cron runs, NEVER silently substitute another workflow!)
+        rc, out, err = _run_ro(
+            [
+                "gh", "run", "list",
+                "--repo", gh_repo,
+                "--branch", branch,
+                "--workflow", hint,
+                "--limit", "1",
+                "--json", "databaseId,name,workflowName,displayTitle,status,conclusion,url,headSha,createdAt",
+            ],
+            timeout=15,
+        )
+        if rc != 0:
+            return {
+                "checked": False,
+                "deploy_green": None,
+                "run_url": "",
+                "stop_reason": f"deploy_workflow_query_failed:{hint}:{(err.strip() or 'gh_error')[:90]}",
+                "error_excerpt": "",
+            }
+        try:
+            runs = json.loads(out)
+        except json.JSONDecodeError:
+            return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "gh_run_json_error", "error_excerpt": ""}
+        if not isinstance(runs, list) or not runs:
+            return {
+                "checked": False,
+                "deploy_green": None,
+                "run_url": "",
+                "stop_reason": f"deploy_workflow_not_found:{hint}",
+                "error_excerpt": "",
+            }
         chosen = runs[0]
+    else:
+        rc, out, err = _run_ro(
+            [
+                "gh", "run", "list",
+                "--repo", gh_repo,
+                "--branch", branch,
+                "--limit", "25",
+                "--json", "databaseId,name,workflowName,displayTitle,status,conclusion,url,headSha,createdAt",
+            ],
+            timeout=15,
+        )
+        if rc != 0:
+            return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": (err.strip() or "gh_run_list_failed")[:120], "error_excerpt": ""}
+        try:
+            runs = json.loads(out)
+        except json.JSONDecodeError:
+            return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "gh_run_json_error", "error_excerpt": ""}
+        if not isinstance(runs, list) or not runs:
+            return {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "no_workflow_runs_found", "error_excerpt": ""}
+        chosen = None
+        for r in runs:
+            hay = f"{r.get('workflowName', '')} {r.get('name', '')}".lower()
+            if any(bad in hay for bad in ("drift", "watch", "monitor", "cron", "audit")):
+                continue
+            if any(k in hay for k in ("deploy", "release", "ship")):
+                chosen = r
+                break
+        if chosen is None:
+            return {
+                "checked": False,
+                "deploy_green": None,
+                "run_url": "",
+                "stop_reason": "no_deploy_workflow_matched_set_deploy_workflow_in_products_json",
+                "error_excerpt": "",
+            }
 
     jobs: list[dict[str, Any]] = []
+    failed_log_text = ""
     if str(chosen.get("conclusion") or "").lower() != "success" and chosen.get("databaseId"):
+        run_id_str = str(chosen["databaseId"])
         rc_j, out_j, _ = _run_ro(
-            ["gh", "run", "view", str(chosen["databaseId"]), "--repo", gh_repo, "--json", "jobs"],
+            ["gh", "run", "view", run_id_str, "--repo", gh_repo, "--json", "jobs"],
             timeout=15,
         )
         if rc_j == 0:
@@ -415,7 +524,15 @@ def fetch_last_deploy_run_readonly(
                     jobs = j_data["jobs"]
             except json.JSONDecodeError:
                 pass
-    return summarize_deploy_run(chosen, jobs=jobs)
+        # Bug #2 fix: fetch last failed log lines & scrub secrets locally so safety-guard vs build-break is crystal clear
+        rc_l, out_l, _ = _run_ro(
+            ["gh", "run", "view", run_id_str, "--repo", gh_repo, "--log-failed"],
+            timeout=15,
+        )
+        if rc_l == 0 and out_l:
+            failed_log_text = out_l[-65536:]
+
+    return summarize_deploy_run(chosen, jobs=jobs, failed_log_text=failed_log_text)
 
 
 def audit_single_product(
@@ -463,10 +580,14 @@ def audit_single_product(
                 excluded_machines.extend(f_res["excluded_machines"])
                 warnings.extend(f_res["warnings"])
 
-    deploy_run = {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": ""}
+    deploy_run = {"checked": False, "deploy_green": None, "run_url": "", "stop_reason": "", "error_excerpt": ""}
     if isinstance(prod.get("deploy_run_snapshot"), dict):
         snap = prod["deploy_run_snapshot"]
-        deploy_run = summarize_deploy_run(snap.get("run", snap), jobs=snap.get("jobs"))
+        deploy_run = summarize_deploy_run(
+            snap.get("run", snap),
+            jobs=snap.get("jobs"),
+            failed_log_text=str(snap.get("failed_log_text") or ""),
+        )
     elif check_gh_runs and gh_repo:
         deploy_run = fetch_last_deploy_run_readonly(
             gh_repo, branch=branch, workflow_hint=str(prod.get("deploy_workflow") or "")
@@ -853,6 +974,10 @@ def run_self_test() -> int:
                                 "steps": [{"name": "safety-gate-check", "conclusion": "failure"}],
                             }
                         ],
+                        "failed_log_text": (
+                            "deploy-prod\tsafety-gate-check\t2026-12-06T17:00:01Z Active runs in progress (token Bearer topsecret1234567890), prod untouched\n"
+                            "deploy-prod\tsafety-gate-check\t2026-12-06T17:00:02Z ##[error]Process completed with exit code 1.\n"
+                        ),
                     },
                 },
             ]
@@ -869,7 +994,11 @@ def run_self_test() -> int:
         assert c_res["half_deploy_detected"] is True
         assert "src/worker.py" in c_res["changed_code_files"]
         assert len(c_res["excluded_machines"]) == 1 and c_res["excluded_machines"][0]["machine"] == "redis-custom"
-        assert c_res["deploy_run"]["stop_reason"] == "deploy-prod / safety-gate-check (failure)"
+        assert c_res["deploy_run"]["stop_step"] == "deploy-prod / safety-gate-check (failure)"
+        assert c_res["deploy_run"]["stop_category"] == "SAFETY_GUARD_RETRYABLE"
+        assert "Active runs in progress" in c_res["deploy_run"]["error_excerpt"]
+        assert "topsecret1234567890" not in c_res["deploy_run"]["error_excerpt"]
+        assert "[REDACTED]" in c_res["deploy_run"]["error_excerpt"]
 
         # 4. Task Delivery Ledger + Hard Done Gate + Daily Stuck Digest
         ledger = root / "task_ledger.jsonl"

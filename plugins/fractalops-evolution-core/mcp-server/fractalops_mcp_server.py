@@ -27,6 +27,7 @@ if str(SIBLING_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SIBLING_SCRIPTS))
 
 from fops_cto_diagnose import diagnose  # noqa: E402
+from fops_cross_repo_coupling import analyze_cross_repo_coupling  # noqa: E402
 from fops_delivery_audit import build_delivery_report  # noqa: E402
 from fops_done_gate import audit_products_portfolio, build_daily_stuck_digest, default_ledger_path  # noqa: E402
 from fops_efficiency_metrics import build_scorecard  # noqa: E402
@@ -34,7 +35,7 @@ from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 TOOLS = [
     {
@@ -109,6 +110,17 @@ TOOLS = [
             },
         },
     },
+    {
+        "name": "fops_cross_repo_coupling",
+        "description": "Zero-egress Cross-Repo Coupling, Shared DB Migration Parity & Pre-Merge Deploy Order Engine across ~/FractalOps/products.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "products_file": {"type": "string", "default": ""},
+                "target_product": {"type": "string", "default": ""},
+            },
+        },
+    },
 ]
 
 
@@ -163,6 +175,15 @@ def handle_request(req: dict) -> dict | None:
                 res = build_daily_stuck_digest(l_file, portfolio_report=p_rep)
             else:
                 res = p_rep or build_daily_stuck_digest(l_file, portfolio_report=None)
+        elif name == "fops_cross_repo_coupling":
+            p_file = Path(str(args.get("products_file") or "")).expanduser() if args.get("products_file") else (Path.home() / "FractalOps" / "products.json")
+            if p_file.is_file():
+                res = analyze_cross_repo_coupling(
+                    json.loads(p_file.read_text(encoding="utf-8")),
+                    target_product=str(args.get("target_product") or ""),
+                )
+            else:
+                res = {"ok": True, "note": "No ~/FractalOps/products.json found."}
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
         return {
@@ -184,7 +205,7 @@ def run_self_test() -> int:
         "params": {"name": "fops_egress_preview", "arguments": {"text": f"token={synth_tok}"}},
     })
     assert r_init and r_init["result"]["serverInfo"]["version"] == VERSION
-    assert r_list and len(r_list["result"]["tools"]) == 7
+    assert r_list and len(r_list["result"]["tools"]) == 8
     assert r_prev and synth_tok not in r_prev["result"]["content"][0]["text"]
     print(json.dumps({
         "self_test": "PASS",

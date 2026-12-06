@@ -2,7 +2,7 @@
 description: Run zero-egress aggregate Before/After Team Efficiency Scorecard (Context Tax incl. ~/.claude/rules, conventional-commit-aware rework signal, prompt-cache hit %).
 ---
 
-# FractalOps Zero-Egress Team Efficiency Scorecard (v1.4.0)
+# FractalOps Zero-Egress Team Efficiency Scorecard (v1.5.0)
 
 STRICT PRIVACY: **LOCAL AGGREGATE SIGNALS ONLY. ZERO CODE, ZERO PROMPT TEXT, ZERO PER-AUTHOR HR SCORING.**
 

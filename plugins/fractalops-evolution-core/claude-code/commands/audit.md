@@ -2,7 +2,7 @@
 description: Strictly read-only security & Context Tax audit (zero file edits; never shortens owner CLAUDE.md/AGENTS.md).
 ---
 
-# FractalOps Read-Only Security & Sync Diagnostic (v1.4.0 — Local Zero-Egress)
+# FractalOps Read-Only Security & Sync Diagnostic (v1.5.0 — Local Zero-Egress)
 
 STRICT MODE: **DO NOT MODIFY ANY FILE. DO NOT SHORTEN OR DELETE EXISTING OWNER RULES.**
 

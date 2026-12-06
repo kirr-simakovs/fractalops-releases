@@ -6,15 +6,15 @@
     "email": "ai-lab@monosnap.ai"
   },
   "metadata": {
-    "description": "Official FractalOps.ai Cross-IDE Prescriptive Fractional AI CTO & Delivery Integrity Hub (v1.4.0: Multi-Product Deploy Drift, Native Fly.io Machine Image Tag Parser, Docs-Only Diff Filter, Last Deploy Run Stop-Reason, Task Delivery Ledger Done Gate & 7-Tool Local MCP Server).",
-    "version": "1.4.0",
-    "version_seq": 10
+    "description": "Official FractalOps.ai Cross-IDE Prescriptive Fractional AI CTO & Delivery Integrity Hub (v1.5.0: Exact-Workflow Deploy Run + Secret-Scrubbed Failed-Log Excerpt + Option B Cross-Repo Coupling, Shared DB Migration Parity & Pre-Merge Deploy Order Engine + 8-Tool Local MCP).",
+    "version": "1.5.0",
+    "version_seq": 11
   },
   "plugins": [
     {
       "name": "fractalops-evolution",
-      "version": "1.4.0",
-      "description": "Zero-egress Prescriptive Fractional AI CTO, Multi-Product Deploy Drift (per-product main SHA, Fly.io machine tags, docs-only filter, deploy run stop-reason) & Hard Task Delivery Ledger Done Gate (Apache-2.0 Local Core, 9/9 offline self-tests).",
+      "version": "1.5.0",
+      "description": "Zero-egress Prescriptive Fractional AI CTO, Multi-Product Deploy Drift (exact --workflow query, secret-scrubbed --log-failed stop-reason, Fly.io machine tags, docs-only filter), Hard Done Gate & Option B Cross-Repo Coupling / Shared DB Migration Parity Engine (Apache-2.0 Local Core, 10/10 offline self-tests).",
       "author": {
         "name": "Kirr Simakovs",
         "email": "ai-lab@monosnap.ai",
@@ -24,8 +24,8 @@
       "license": "Apache-2.0",
       "source": {
         "source": "archive",
-        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.4.0.zip",
-        "sha256": "f7bfc99eb029ce62144dc797b28172fcbb44e3ad413c56d9ccb4c020c8bc9e96"
+        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.5.0.zip",
+        "sha256": "b9e44bc26c6e540892cc4b72a01ce881244a3aa880a7ab41e8658dd1e1428562"
       }
     }
   ]

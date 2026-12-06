@@ -33,6 +33,7 @@ jobs:
               python3 -B -W error core/scripts/fops_egress_council.py --self-test
               python3 -B -W error core/scripts/fops_feedback_loop.py --self-test
               python3 -B -W error core/scripts/fops_done_gate.py --self-test
+              python3 -B -W error core/scripts/fops_cross_repo_coupling.py --self-test
               python3 -B -W error mcp-server/fractalops_mcp_server.py --self-test
             '
       - name: Static Zero-Secret & Canonical Attribution Gate

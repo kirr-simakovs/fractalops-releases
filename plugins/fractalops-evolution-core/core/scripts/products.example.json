@@ -1,18 +1,19 @@
 {
   "products": [
     {
-      "id": "product-api",
-      "repo_path": "~/repos/product-api",
-      "gh_repo": "owner/product-api",
+      "id": "product-core",
+      "repo_path": "~/repos/product-core",
+      "gh_repo": "owner/product-core",
       "branch": "main",
       "fetch_origin": true,
+      "shared_db_group": "main_postgres",
+      "shared_db_owner": true,
       "endpoints": {
-        "api_health": "https://api.example.com/health",
-        "web_login": "https://app.example.com/login"
+        "api_health": "https://api.example.com/health"
       },
       "fly_apps": [
         {
-          "app": "product-api-prod",
+          "app": "product-core-prod",
           "groups": ["web", "worker"],
           "image_sha_regex": "ci-([0-9a-f]{7,40})",
           "exclude_machines": ["redis-custom"],
@@ -20,7 +21,21 @@
         }
       ],
       "non_deploy_paths": ["*.md", "docs/**", ".github/**", "README*", "LICENSE*"],
-      "deploy_workflow": "deploy"
+      "deploy_workflow": "deploy.yml"
+    },
+    {
+      "id": "product-web",
+      "repo_path": "~/repos/product-web",
+      "gh_repo": "owner/product-web",
+      "branch": "main",
+      "fetch_origin": true,
+      "shared_db_group": "main_postgres",
+      "depends_on": ["product-core"],
+      "endpoints": {
+        "web_login": "https://app.example.com/login"
+      },
+      "non_deploy_paths": ["*.md", "docs/**", ".github/**", "README*", "LICENSE*"],
+      "deploy_workflow": "deploy.yml"
     }
   ]
 }
