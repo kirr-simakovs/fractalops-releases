@@ -31,18 +31,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
 ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"
 ROUTER_MARKER_END = "<!-- fractalops:topic-router:end -->"
+# Match ONLY explicit always-load declarations (NEVER broad phrases like "hard rules" / mandatory rules)
 ALWAYS_ON_DECLARATION_RE = re.compile(
-    r"fractalops:always-on|always[- ]on|always\s+load|load\s+always|hard\s+rules|"
+    r"fractalops:always-on|always[- ]on|always\s+load|load\s+always|"
     r"\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
     r"\u0433\u0440\u0443\u0437\u0438\u0442\u044c\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
-    r"\u0433\u0440\u0443\u0437\u0438\u0442\u0441\u044f\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
-    r"\u0436[\u0451\u0435]\u0441\u0442\u043a\u0438\u0435\s+\u043f\u0440\u0430\u0432\u0438\u043b\u0430|"
-    r"\u043e\u0431\u0449\u0438\u0435\s+\u043f\u0440\u0430\u0432\u0438\u043b\u0430",
+    r"\u0433\u0440\u0443\u0437\u0438\u0442\u0441\u044f\s+\u0432\u0441\u0435\u0433\u0434\u0430",
     re.IGNORECASE,
 )
 TRIGGERS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?triggers?\s*:\s*(.+)$", re.IGNORECASE)
@@ -172,6 +171,7 @@ def build_proposals(
     codex_dir: Path,
     claude_dir: Path,
     exclude_rules: set[str] | None = None,
+    include_rules: set[str] | None = None,
     allow_unmarked_stub: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
@@ -238,10 +238,11 @@ def build_proposals(
     router_rows: list[str] = []
     total_savable = 0
     excl_set = {x.strip().lower() for x in (exclude_rules or set()) if x.strip()}
+    incl_set = {x.strip().lower() for x in (include_rules or set()) if x.strip()}
 
     for item in oversized_always_on:
         src_path = Path(item["path"])
-        if _is_inside_any(src_path, repo_roots):
+        if src_path.is_symlink() or _is_inside_any(src_path, repo_roots):
             continue
         in_rules_dir = ("/rules/" in src_path.as_posix())
         if not in_rules_dir or item["path"] not in by_path:
@@ -252,12 +253,14 @@ def build_proposals(
         src_sha = src_art["sha256"]
         slug = _extract_topic_slug(src_path)
 
-        # SAFETY GUARD #1: Skip files declaring themselves always-on or explicitly excluded by owner
-        if src_path.name.lower() in excl_set or slug in excl_set or _is_declared_always_on(src_text):
+        # SAFETY GUARD #1: Explicit --exclude-rules always wins; --include-rules overrides auto-detected header
+        in_excl = (src_path.name.lower() in excl_set or slug in excl_set)
+        in_incl = (src_path.name.lower() in incl_set or slug in incl_set)
+        if in_excl or (not in_incl and _is_declared_always_on(src_text)):
             excluded_always_on_files.append({
                 "path": str(src_path),
                 "tokens": src_tokens,
-                "reason": "owner_excluded_list" if (src_path.name.lower() in excl_set or slug in excl_set) else "self_declared_always_on_header",
+                "reason": "owner_excluded_list" if in_excl else "self_declared_always_on_header",
             })
             continue
 
@@ -394,6 +397,18 @@ def build_proposals(
             step_order=2,
         )
 
+    routing_note = ""
+    if excluded_always_on_files and not routed_items:
+        routing_note = (
+            f"All {len(excluded_always_on_files)} oversized rule file(s) stayed always-on "
+            "(explicit always-on declaration or --exclude-rules). Pass --include-rules <file.md> to route any of them."
+        )
+    elif excluded_always_on_files:
+        routing_note = (
+            f"Kept {len(excluded_always_on_files)} file(s) always-on; routed {len(routed_items)} heavy project rule file(s). "
+            "Override via --include-rules / --exclude-rules."
+        )
+
     context_routing_plan = {
         "enabled": bool(routed_items),
         "architecture": "3-Layer Topic-Routed On-Demand Context Packs (works from shared workspace folders, 0 hooks required, 100% owner rule bytes preserved verbatim)",
@@ -405,6 +420,7 @@ def build_proposals(
         "router_claude_proposal_id": router_claude_pid,
         "router_codex_proposal_id": router_codex_pid,
         "excluded_always_on_files": excluded_always_on_files,
+        "context_routing_note": routing_note,
         "red_line_marker_syntax": "Wrap critical invariants in <!-- fractalops:keep-in-stub:begin --> ... <!-- fractalops:keep-in-stub:end --> before Step 3.",
         "heavy_files_count": len(routed_items),
         "estimated_total_tokens_saved_per_turn": total_savable,
@@ -611,6 +627,14 @@ def apply_single_proposal(
             }
 
     target = Path(prop["target_path"])
+    if target.is_symlink() or ".." in target.parts:
+        return {
+            "ok": False,
+            "error": "UNSAFE_TARGET_PATH_REJECTED",
+            "proposal_id": proposal_id,
+            "target_path": str(target),
+            "hint": "Refusing to mutate symlinks or path-traversal targets.",
+        }
     existed = target.is_file()
     cur_bytes = target.read_bytes() if existed else b""
     cur_sha = sha256_bytes(cur_bytes) if existed else ""
@@ -638,6 +662,17 @@ def apply_single_proposal(
             os.chmod(bak, 0o600)
         except OSError:
             pass
+
+    # Re-verify precondition verbatim copy immediately before atomic rename (TOCTOU guard)
+    if pre_path_str and pre_sha:
+        pre_recheck = Path(pre_path_str)
+        if pre_recheck.is_symlink() or not pre_recheck.is_file() or sha256_bytes(pre_recheck.read_bytes()) != pre_sha:
+            return {
+                "ok": False,
+                "error": "PRECONDITION_VERBATIM_COPY_TOCTOU_MISMATCH",
+                "proposal_id": proposal_id,
+                "required_copy_path": pre_path_str,
+            }
 
     atomic_write_target(target, str(prop["new_text"]).encode("utf-8"))
     after_sha = sha256_bytes(target.read_bytes())

@@ -50,7 +50,7 @@ from fops_env_proposals import (  # noqa: E402
     stage_proposals,
 )
 
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 
 FORBIDDEN_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"
@@ -513,6 +513,7 @@ def audit_agent_environment(
     save_proposals: bool = True,
     include_skill_inventory: bool = False,
     exclude_rules: set[str] | None = None,
+    include_rules: set[str] | None = None,
     allow_unmarked_stub: bool = False,
 ) -> dict[str, Any]:
     eff_home = home_dir if home_dir is not None else Path.home()
@@ -708,13 +709,13 @@ def audit_agent_environment(
         artifacts=artifacts, repo_roots=repo_roots, contradictions=contradictions,
         duplications=duplications, stale_refs=stale_refs, parity_gaps=parity_gaps,
         oversized_always_on=oversized_always_on, codex_dir=codex_dir, claude_dir=claude_dir,
-        exclude_rules=exclude_rules, allow_unmarked_stub=allow_unmarked_stub,
+        exclude_rules=exclude_rules, include_rules=include_rules, allow_unmarked_stub=allow_unmarked_stub,
     )
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     p_dir = stage_proposals(proposals, run_id, state_root=state_root) if save_proposals else ""
 
     return {
-        "schema_version": "fractalops_agent_env_audit_v1.6.2",
+        "schema_version": "fractalops_agent_env_audit_v1.6.3",
         "version": VERSION,
         "offline_only": True,
         "privacy_guarantee": "PATHS_AND_FINDING_TYPES_ONLY_ZERO_RULE_CONTENT_EGRESS",
@@ -741,7 +742,9 @@ def audit_agent_environment(
             "proposals_ready": len(proposals),
             "always_on_tokens_claude": always_on_tokens["claude"],
             "always_on_tokens_codex": always_on_tokens["codex"],
+            "excluded_always_on_count": len(context_routing_plan["excluded_always_on_files"]),
             "estimated_tokens_savable_per_turn": context_routing_plan["estimated_total_tokens_saved_per_turn"],
+            "context_routing_note": context_routing_plan.get("context_routing_note", ""),
         },
         "context_routing_plan": context_routing_plan,
         "contradictions": contradictions,
@@ -809,14 +812,14 @@ def run_self_test() -> int:
         (x_dir / "auth.json").write_text('{"token": "' + canary + '"}', encoding="utf-8")
         (x_dir / "skills" / ".system" / "vendor-builtin" / "SKILL.md").write_text("Run `./missing_vendor.py`.\n", encoding="utf-8")
 
-        # Self-declared always-on hard rules MUST be excluded from context_routing_plan
+        # Self-declared always-on core rules MUST be excluded unless overridden via --include-rules
         hard_rules_file = c_dir / "rules" / "00_hard_rules.md"
-        hard_rules_file.write_text("# Hard Rules (Always-On)\n" + ("- Universal invariant for all sessions.\n" * 320), encoding="utf-8")
+        hard_rules_file.write_text("# Core Rules (\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442 \u0432\u0441\u0435\u0433\u0434\u0430 / Always-On)\n" + ("- Universal invariant for all sessions.\n" * 320), encoding="utf-8")
 
-        # Heavy project rule WITH owner `triggers:` line + red-line marker block
+        # Heavy project rule whose heading says "hard rules" / mandatory rules (NOT always-on) MUST STILL BE ROUTED!
         red_line_rule = "RED LINE: Never drop prod tables or deploy manually outside CI."
         heavy_body = (
-            "# Product Alpha Deep Context\n"
+            "# Product Alpha \u2014 \u0436\u0451\u0441\u0442\u043a\u0438\u0435 \u043f\u0440\u0430\u0432\u0438\u043b\u0430 (Hard Rules)\n"
             "triggers: alpha-billing, invoice-worker, alpha-api\n"
             f"<!-- fractalops:keep-in-stub:begin -->\n- {red_line_rule}\n<!-- fractalops:keep-in-stub:end -->\n"
             + ("- Architecture invariant for Product Alpha billing pipeline and worker queues.\n" * 220)
@@ -906,6 +909,14 @@ def run_self_test() -> int:
         assert rollback_backup(r3["backup_id"], yes=True, state_root=s_root)["ok"]
         assert heavy_file.read_text(encoding="utf-8") == heavy_body
 
+        # Verify --include-rules overrides self-declared always-on exclusion cleanly
+        rep_incl = audit_agent_environment(
+            claude_dir=c_dir, codex_dir=x_dir, repos=repos_spec, home_dir=fake_home,
+            state_root=s_root, save_proposals=False, include_rules={"00_hard_rules.md"},
+        )
+        assert rep_incl["context_routing_plan"]["heavy_files_count"] == 3
+        assert not rep_incl["context_routing_plan"]["excluded_always_on_files"]
+
         print(json.dumps({
             "self_test": "PASS", "version": VERSION, "offline_only": True,
             "symlink_parity_ok_verified": True, "zero_product_repo_proposals": True,
@@ -947,6 +958,7 @@ def main() -> int:
     parser.add_argument("--repos", default="")
     parser.add_argument("--include-skill-inventory", action="store_true")
     parser.add_argument("--exclude-rules", default="", help="Comma-separated rule filenames/slugs to keep always-on")
+    parser.add_argument("--include-rules", default="", help="Comma-separated rule filenames/slugs to force-route into context-packs/ (overrides auto-exclusion)")
     parser.add_argument("--allow-unmarked-stub", action="store_true", help="Allow generating Step 3 stubs even without keep-in-stub red-line markers")
     parser.add_argument("--show-proposal", default="")
     parser.add_argument("--full-diff", action="store_true", help="Show full untruncated unified diff in --show-proposal")
@@ -989,7 +1001,15 @@ def main() -> int:
         print(json.dumps(snap, indent=2))
         return 0
     excl = {x.strip() for x in args.exclude_rules.split(",") if x.strip()}
-    print(json.dumps(audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos, include_skill_inventory=args.include_skill_inventory, exclude_rules=excl, allow_unmarked_stub=args.allow_unmarked_stub), indent=2))
+    incl = {x.strip() for x in args.include_rules.split(",") if x.strip()}
+    if pf and Path(pf).expanduser().is_file():
+        try:
+            pf_cfg = json.loads(Path(pf).expanduser().read_text(encoding="utf-8"))
+            excl.update(str(x).strip() for x in (pf_cfg.get("exclude_rules") or []) if str(x).strip())
+            incl.update(str(x).strip() for x in (pf_cfg.get("include_rules") or []) if str(x).strip())
+        except Exception:
+            pass
+    print(json.dumps(audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos, include_skill_inventory=args.include_skill_inventory, exclude_rules=excl, include_rules=incl, allow_unmarked_stub=args.allow_unmarked_stub), indent=2))
     return 0
 
 

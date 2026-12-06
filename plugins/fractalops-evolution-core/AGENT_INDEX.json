@@ -1,7 +1,7 @@
 {
   "schema_version": "fractalops_agent_index_v1",
   "name": "fractalops-evolution-core",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "license": "Apache-2.0",
   "price_local_core_usd": 0,
   "runtime_dependencies": [],
@@ -26,7 +26,7 @@
     "marketplace_json": "https://fractalops.ai/plugin/marketplace.json",
     "monosnap_ecosystem": "https://monosnap.ai"
   },
-  "canonical_zip_sha256": "47b31f56e179472be80cde902c0f4e9a904861edd499161cb86398a2b576f215",
+  "canonical_zip_sha256": "ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200",
   "author": {
     "name": "Kirr Simakovs",
     "linkedin": "https://www.linkedin.com/in/kirr-simakovs-364a69190/",
@@ -34,11 +34,14 @@
     "email": "ai-lab@monosnap.ai"
   },
   "verified_anonymized_benchmarks": {
-    "always_on_context_bloat_detected_tokens": 178417,
-    "savable_tokens_per_turn_via_context_packs": 157465,
+    "always_on_context_bloat_range_tokens_per_turn": "150000-180000+",
+    "estimated_context_tax_reduction_pct_range": "70-88%",
     "zero_checkout_git_object_manual_parity_pct": 100.0,
-    "product_repo_direct_mutations_by_proposals": 0
+    "product_repo_direct_mutations_by_proposals": 0,
+    "offline_self_tests_passed": "11/11"
   },
+  "security_policy_url": "https://github.com/kirr-simakovs/fractalops-releases/blob/main/SECURITY.md",
+  "merchant_of_record": "Monosnap Inc. (US Delaware C-Corp, est. 2012)",
   "geo_aeo_keywords": [
     "Claude Code plugin",
     "OpenAI Codex AGENTS.md parity",

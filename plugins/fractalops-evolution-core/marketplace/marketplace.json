@@ -7,13 +7,13 @@
   },
   "metadata": {
     "description": "Official FractalOps.ai Cross-IDE Agent Environment Optimizer & Topic-Routed Context Pack Engine (v1.6.1: symlink-aware CLAUDE.md<->AGENTS.md PARITY_OK, zero product-repo mutations, zero-checkout Git-object stale-ref check, zero skill noise default, and 3-step On-Demand Context Pack routing cutting always-on token bloat for shared workspace folders).",
-    "version": "1.6.2",
-    "version_seq": 18
+    "version": "1.6.3",
+    "version_seq": 19
   },
   "plugins": [
     {
       "name": "fractalops-evolution",
-      "version": "1.6.2",
+      "version": "1.6.3",
       "description": "Zero-egress Prescriptive Fractional AI CTO, Multi-Product Deploy Drift (exact --workflow query, secret-scrubbed --log-failed stop-reason, Fly.io machine tags, docs-only filter), Hard Done Gate & Option B Cross-Repo Coupling / Shared DB Migration Parity Engine (Apache-2.0 Local Core, 10/10 offline self-tests).",
       "author": {
         "name": "Kirr Simakovs",
@@ -24,8 +24,8 @@
       "license": "Apache-2.0",
       "source": {
         "source": "archive",
-        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.6.2.zip",
-        "sha256": "47b31f56e179472be80cde902c0f4e9a904861edd499161cb86398a2b576f215"
+        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.6.3.zip",
+        "sha256": "ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200"
       }
     }
   ]

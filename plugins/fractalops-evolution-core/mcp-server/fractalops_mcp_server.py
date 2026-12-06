@@ -36,7 +36,7 @@ from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 
 TOOLS = [
     {
@@ -131,6 +131,8 @@ TOOLS = [
                 "claude_dir": {"type": "string", "default": "~/.claude"},
                 "codex_dir": {"type": "string", "default": "~/.codex"},
                 "repos": {"type": "array", "items": {"type": "string"}, "default": []},
+                "exclude_rules": {"type": "array", "items": {"type": "string"}, "default": []},
+                "include_rules": {"type": "array", "items": {"type": "string"}, "default": []},
             },
         },
     },
@@ -205,7 +207,12 @@ def handle_request(req: dict) -> dict | None:
                 {"id": Path(str(r)).expanduser().resolve().name, "repo_path": str(Path(str(r)).expanduser().resolve()), "branch": "main"}
                 for r in raw_repos if Path(str(r)).expanduser().is_dir()
             ]
-            res = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repo_specs, save_proposals=True)
+            excl = {str(x).strip() for x in (args.get("exclude_rules") or []) if str(x).strip()}
+            incl = {str(x).strip() for x in (args.get("include_rules") or []) if str(x).strip()}
+            res = audit_agent_environment(
+                claude_dir=c_dir, codex_dir=x_dir, repos=repo_specs,
+                save_proposals=True, exclude_rules=excl, include_rules=incl,
+            )
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
         return {

@@ -1,19 +1,19 @@
 {
   "schema_version": "fractalops_oss_release_manifest_v1",
   "package": "fractalops-evolution-core",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "license": "Apache-2.0",
   "author": "Kirr Simakovs",
   "canonical_linkedin": "https://www.linkedin.com/in/kirr-simakovs-364a69190/",
-  "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.6.2.zip",
-  "cdn_release_zip_sha256": "47b31f56e179472be80cde902c0f4e9a904861edd499161cb86398a2b576f215",
+  "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.6.3.zip",
+  "cdn_release_zip_sha256": "ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200",
   "third_party_runtime_deps": [],
   "file_count": 62,
   "files": [
     {
       "path": "AGENT_INDEX.json",
-      "bytes": 1795,
-      "sha256": "49292386f2860f7b555166b246e5f65de23170af90316382af3d3915d3e5b6e9",
+      "bytes": 2031,
+      "sha256": "7bffb6652157b050a1edae9556718502c04fdc2d753b4e395848128449e8bced",
       "spdx": "Apache-2.0"
     },
     {
@@ -36,8 +36,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 5383,
-      "sha256": "a7ee3fdb81b39a692ca32890c74dbbe48a6d2d62091d5069370fdce82a4eaa77",
+      "bytes": 6208,
+      "sha256": "6bf48cf8211a8dc1af95e3be3ccd45529fcc56406b6ffce8f3e7576e1ab0145e",
       "spdx": "Apache-2.0"
     },
     {
@@ -49,7 +49,7 @@
     {
       "path": "SHA256SUMS.txt",
       "bytes": 5965,
-      "sha256": "d59d3e36746a33fde7796680deafc971eb908087d59a7455c0b7f58c334fe761",
+      "sha256": "eed4e891e77f6d726071f7630b59ed66b91684db0e31f4f3bf542b5108b5f763",
       "spdx": "Apache-2.0"
     },
     {
@@ -91,7 +91,7 @@
     {
       "path": "claude-code/.claude-plugin/plugin.json",
       "bytes": 924,
-      "sha256": "bc692c8584fd1ace7a4393d3474fcc111f28c90c40b4158e04809c165235b8f1",
+      "sha256": "62ac28d506468f13b9dca4c0c37d28fdb9080e4230a898122a47e36db4fa0ebb",
       "spdx": "Apache-2.0"
     },
     {
@@ -103,13 +103,13 @@
     {
       "path": "claude-code/commands/audit.md",
       "bytes": 724,
-      "sha256": "ea87c2da1cb97701136bd90336e1206cb7f06b10975fc177052567645795f6ab",
+      "sha256": "7b8b2f9345ad6c2108329f31681c128e2c796f83b1a55711198865dbe93002b7",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/commands/catalog.md",
       "bytes": 1443,
-      "sha256": "79ad19e3dee5eb2e678c9be9c26fd6b50f6a1b48fdc1fb2e4accdd29a420d27b",
+      "sha256": "6ba5a4a37600664274a0adb086f89f406fa6acb19812c83218892d2bd4280947",
       "spdx": "Apache-2.0"
     },
     {
@@ -127,7 +127,7 @@
     {
       "path": "claude-code/commands/delivery-audit.md",
       "bytes": 1220,
-      "sha256": "a60fe5473358b1807d383009bed78993486587f066b37c8084c3a56df6419f84",
+      "sha256": "bcae1be2481a6531fcf06bb076c9dcea5e2ee24fe882f74bb42b2ac733a5e20f",
       "spdx": "Apache-2.0"
     },
     {
@@ -139,37 +139,37 @@
     {
       "path": "claude-code/commands/env-audit.md",
       "bytes": 2292,
-      "sha256": "f8e0ed99f72a2b2e2f10bd9c6125fa71bf98f0ece79f394680ce392769e730f0",
+      "sha256": "e1356f1e03b9c53885338afbd993a9e0f2a2110fe54771b0dc8cb2214ff4b3f6",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/commands/evolve.md",
       "bytes": 784,
-      "sha256": "3759db9b6fbc72fb0cf3c1fb7c05aa076166a82ad1117cb8caf2c29e47893730",
+      "sha256": "0adb9e6637df5da4616448eab0238f22520ed3e2e6b438360056fb1bdef3f72d",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/commands/hub.md",
       "bytes": 1628,
-      "sha256": "7c016537a015b15fa247780c6db572c98e61ae57f9027af0ff05769ac457a065",
+      "sha256": "46a85de66c27736bff38678cea6a85f888db48ce77787b349546c093780df4b0",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/commands/metrics.md",
       "bytes": 1035,
-      "sha256": "aec694fdd5d08a186d3737bf3996d2f17f2ec4faf211553607ac7826b153ab3b",
+      "sha256": "a41642077864068c3b0738e5371ffdc98ad07e21dff772247cf7233b7e3cebd1",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/commands/sync.md",
       "bytes": 793,
-      "sha256": "ce38ffafb75d35e6df7d9dc4ae8c2070969dc1ae615154ccf8a7889a0dbd1b9f",
+      "sha256": "c3e48d224ac44656911bf90403891f5d5252377ca14c523dd8a78b9b717316a4",
       "spdx": "Apache-2.0"
     },
     {
       "path": "claude-code/skills/fractalops-evolution/SKILL.md",
       "bytes": 1412,
-      "sha256": "6815b8238ed50c87aa07c87bd444802b28bf71b3dea0abc26d8d1b3fe00c6391",
+      "sha256": "bd243d16ab92d9654a91b0fad95bdbd4b29648a463a9037f251627145365cf61",
       "spdx": "Apache-2.0"
     },
     {
@@ -192,8 +192,8 @@
     },
     {
       "path": "core/scripts/fops_agent_env_audit.py",
-      "bytes": 57427,
-      "sha256": "4d11f784a1ce44b7fd5faf1a90257d4c3604e99ba80a634607e6dc087fd95a13",
+      "bytes": 59036,
+      "sha256": "dec76a3c109c218e24e15bcbd7779b6fad4a52f37e02606c91b903352d9e84d3",
       "spdx": "Apache-2.0"
     },
     {
@@ -234,8 +234,8 @@
     },
     {
       "path": "core/scripts/fops_env_proposals.py",
-      "bytes": 31033,
-      "sha256": "76a0017112b5f3937890033fc0d6376934e26adb3457bdce3bbc810109204c4b",
+      "bytes": 32629,
+      "sha256": "83086e13eadd7a5e8eb6943cbbf9599164e453f43168b2ef18e65feb88b4ca76",
       "spdx": "Apache-2.0"
     },
     {
@@ -283,13 +283,13 @@
     {
       "path": "marketplace/marketplace.json",
       "bytes": 1512,
-      "sha256": "8b9f393ca419cdc021d5b9f39acaf3c762f0fbc31d7a9d8f2a4a9af2217e9597",
+      "sha256": "2cb0d832823e73a7ef86c5244f2b1aaf29d919ae553c275ccf9ef6e4909b0670",
       "spdx": "Apache-2.0"
     },
     {
       "path": "mcp-server/fractalops_mcp_server.py",
-      "bytes": 12233,
-      "sha256": "d952ea4af21c1a51f1ed858049baf08472f702fd1d532b668005d60e11d2416d",
+      "bytes": 12706,
+      "sha256": "7e8761e076d88d8daae90069f692fbffa6481eb685387b7d9c308d97a96a9f8e",
       "spdx": "Apache-2.0"
     },
     {
@@ -367,7 +367,7 @@
     {
       "path": "vscode-extension/package.json",
       "bytes": 1595,
-      "sha256": "45cb27b491b68917e529196a909238aefe55a00607928dcd1c3b49f740aba1c2",
+      "sha256": "19bd46c6b7b1032b54f78a9c76e28f89a882cf53496b94246e2c8e22851c5d3e",
       "spdx": "Apache-2.0"
     },
     {

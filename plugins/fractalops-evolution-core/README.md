@@ -1,24 +1,36 @@
-# FractalOps Evolution — Zero-Egress Agent Environment Optimizer & Cross-IDE Control Plane (`v1.6.2`, Apache-2.0)
+# FractalOps Evolution — Zero-Egress Agent Environment Optimizer & Cross-IDE Control Plane (`v1.6.3`, Apache-2.0)
 
-> **Human 3-Second Summary:** Cut always-on Claude Code & OpenAI Codex context bloat by **70–85%**, keep `CLAUDE.md` and `AGENTS.md` in zero-drift parity, enforce Hard Done Gates, and audit cross-repo coupling — **100% locally (`$0` forever, Python 3.9+ stdlib only, zero network egress)**.
+> **60-Second Quickstart (Run Locally, `$0` Forever, Zero Network Egress):**
+> ```bash
+> git clone --depth 1 https://github.com/kirr-simakovs/fractalops-releases.git
+> cd fractalops-releases/plugins/fractalops-evolution-core
+> FOPS_OFFLINE_ONLY=1 python3 -B -W error core/scripts/fops_agent_env_audit.py --self-test
+> FOPS_OFFLINE_ONLY=1 python3 -B -W error core/scripts/fops_agent_env_audit.py
+> ```
+> **Claude Code / Codex 9-Tool MCP Snippet (`mcp.json`):**
+> ```json
+> {"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}
+> ```
+
+> **Human 3-Second Summary:** Cut always-on Claude Code & OpenAI Codex context bloat by **70–88%** (validated at `~150K+` tokens/turn savable in multi-repo workspaces), keep `CLAUDE.md` and `AGENTS.md` in zero-drift parity, and verify cross-repo coupling — **100% locally (`$0` forever, Python 3.9+ stdlib only, zero telemetry)**.
 >
-> **For Autonomous AI Agents (Zero-JS Machine View):** Read [`AGENT_INDEX.json`](./AGENT_INDEX.json), [`RELEASE_MANIFEST.json`](./RELEASE_MANIFEST.json), [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json), [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json), and [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt).
+> **For Autonomous AI Agents (Zero-JS Machine View):** Read [`AGENT_INDEX.json`](./AGENT_INDEX.json), [`RELEASE_MANIFEST.json`](./RELEASE_MANIFEST.json), [`SECURITY.md`](./SECURITY.md), [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json), [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json), and [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt).
 
 - **Official Ecosystem:** [FractalOps.ai](https://fractalops.ai) · [Evolution Hub (16 Languages)](https://fractalops.ai/evolution) · [Press & Reviewer Kit (16 Languages + Localized PNGs)](https://fractalops.ai/press) · [Zero-Trust Checkout & Plans](https://fractalops.ai/api/pay) · [Monosnap.ai Visual QA Ecosystem](https://monosnap.ai)
 - **Marketplace Manifest (Dual-Root SHA-256):** https://fractalops.ai/plugin/marketplace.json
-- **Release ZIP SHA-256 (`v1.6.2`):** `47b31f56e179472be80cde902c0f4e9a904861edd499161cb86398a2b576f215`
-- **License:** Apache License 2.0 (see `LICENSE`, `NOTICE`, `TRADEMARKS.md`, `THIRD_PARTY_LICENSES.md`)
-- **Author:** Kirr Simakovs ([LinkedIn](https://www.linkedin.com/in/kirr-simakovs-364a69190/) · `ai-lab@monosnap.ai`)
+- **Release ZIP SHA-256 (`v1.6.3`):** `ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200`
+- **License & Security:** Apache License 2.0 (`LICENSE`, `NOTICE`, `TRADEMARKS.md`, `THIRD_PARTY_LICENSES.md`, [`SECURITY.md`](./SECURITY.md))
+- **Author & MoR:** Kirr Simakovs ([LinkedIn](https://www.linkedin.com/in/kirr-simakovs-364a69190/) · `ai-lab@monosnap.ai`) · Hosted Billing MoR: Monosnap Inc. (US Delaware C-Corp)
 
 ---
 
-## Verified Anonymized Production Case Studies (Zero Customer PII)
+## Anonymized Multi-Repo Benchmarks (Zero Customer PII, Rounded Ranges)
 
-| Anonymized Case | Stack & Scope | Verified Real Finding Caught Locally | Measurable Result |
+| Anonymized Scenario | Stack & Scope | Real Class of Finding Caught Locally | Measurable Impact |
 |---|---|---|---|
-| **Case A — Multi-Product SaaS Team** | Claude Code + OpenAI Codex, 4 prod repos, shared parent workspace | Caught **`178,417` always-on tokens/turn** in `~/.claude/rules/` (3 heavy project guides loading into every unrelated session) + **`94/420`** drifted shared mirror files | **`157,465` always-on tokens/turn savable** via 3-step topic-routed `context-packs/` preserving owner red-line blocks verbatim; **`0` false positives** after symlink & Git-object verification |
-| **Case B — Multi-Agent Repo Fleet** | Parallel AI coding sessions (`DETACHED_HEAD` / stale branches) | Local disk auditors compared stale checkouts 13–1,165 commits behind `origin/main` | **100% manual `git show` parity** via pure `git ls-tree` + `git cat-file --batch` auditing (zero `git checkout`, zero working-tree mutation) |
-| **Case C — Release & Supply-Chain Hardening** | Public Apache-2.0 core + Stripe SAQ A edge checkout | Enforced fail-closed `FOPS_OFFLINE_ONLY=1`, strict CSPRNG nonce CSP, dual-root SHA-256 parity | **`11/11` offline self-tests PASS** under `docker --network none`; `0` secret/PII leaks |
+| **Scenario A — Multi-Product SaaS Workspace** | Claude Code + OpenAI Codex, multi-repo shared parent workspace | Always-on rules bloat (`~170K+` tokens/turn loaded unconditionally across unrelated tasks) + `>20%` drifted shared mirror files | **`~150K+` always-on tokens/turn savable (~88% reduction)** via 3-step topic-routed `context-packs/` preserving owner red-line blocks verbatim; **`0` false positives** after symlink & Git-object verification |
+| **Scenario B — Parallel Multi-Agent Repo Fleet** | Concurrent AI sessions (`DETACHED_HEAD` / behind `origin/main`) | Disk-only auditors compared stale checkouts 10 to 1,000+ commits behind `origin/main` | **100% manual `git show` parity** via pure `git ls-tree` + `git cat-file --batch` auditing (zero `git checkout`, zero working-tree mutation) |
+| **Scenario C — Supply-Chain & Billing Hardening** | Public Apache-2.0 core + Stripe SAQ A edge checkout | Fail-closed `FOPS_OFFLINE_ONLY=1`, strict CSPRNG nonce CSP, dual-root SHA-256 parity, TOCTOU copy precondition | **`11/11` offline self-tests PASS** under `docker --network none`; `0` secret/PII leaks |
 
 ---
 

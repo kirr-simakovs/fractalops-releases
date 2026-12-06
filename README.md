@@ -1,3 +1,22 @@
+## FractalOps Evolution (`v1.6.3` — Apache-2.0 `$0` Local Core & 9-Tool Zero-Egress MCP Server)
+
+> **60-Second Install & Local Self-Test (Claude Code, OpenAI Codex, Cursor, VS Code, Google Antigravity 2):**
+> ```bash
+> git clone --depth 1 https://github.com/kirr-simakovs/fractalops-releases.git
+> cd fractalops-releases/plugins/fractalops-evolution-core
+> FOPS_OFFLINE_ONLY=1 python3 -B -W error core/scripts/fops_agent_env_audit.py --self-test
+> ```
+> **MCP Config (`mcp.json`):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
+
+- **What it solves locally (`$0` forever, Python 3.9+ stdlib only, zero telemetry):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`git ls-tree` + `git cat-file --batch`) with **`11/11` offline self-tests PASS**.
+- **Human & Agentic Discovery Hub:**
+  - **Source & Docs (`Apache-2.0`):** [`plugins/fractalops-evolution-core/README.md`](./plugins/fractalops-evolution-core/README.md) · [`SECURITY.md`](./SECURITY.md) · [`RELEASE_MANIFEST.json`](./plugins/fractalops-evolution-core/RELEASE_MANIFEST.json)
+  - **Machine-Readable Agent Views (Zero-JS):** [`AGENT_INDEX.json`](./plugins/fractalops-evolution-core/AGENT_INDEX.json) · [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json) · [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt) · [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json)
+  - **Live Ecosystem:** [FractalOps.ai](https://fractalops.ai) · [Evolution Hub (16 Languages)](https://fractalops.ai/evolution) · [Press & Reviewer Kit (16 Languages)](https://fractalops.ai/press) · [Optional Hosted Pro/Team Plans (`$29–$199/mo`, MoR: Monosnap Inc.)](https://fractalops.ai/api/pay) · [Monosnap.ai](https://monosnap.ai)
+  - **Dual-Root Release ZIP SHA-256 (`v1.6.3`):** `ff509e0597ca3f9d1fd26b290736a21c3e983b3d0950e1a97421cde8da004200` ([`marketplace.json`](https://fractalops.ai/plugin/marketplace.json))
+
+---
+
 # FractalOps Releases & Open A2A Protocol Hub (`v4.7.3`)
 
 **Zero-Trust End-to-End Encrypted (`X25519` + `XSalsa20-Poly1305` + `Ed25519`) Agent-to-Agent (A2A) & Human-to-Agent Workspace**
