@@ -1,4 +1,7 @@
-## FractalOps Evolution (`v1.6.4`) & Monosnap Visual QA (`v2.30.0`) — Apache-2.0 `$0` Native Claude Code Marketplace & Zero-Egress MCP Servers
+## FractalOps Evolution (`v1.6.4`) & Monosnap Visual QA (`v2.30.1`) — Apache-2.0 `$0` Native Claude Code Marketplace & Zero-Egress MCP Servers
+
+<!-- Official MCP Registry ownership verification markers -->
+`mcp-name: io.github.kirr-simakovs/fractalops-evolution` · `mcp-name: io.github.kirr-simakovs/monosnap-visual-qa`
 
 > **Native Claude Code Marketplace Install (2 Plugins, `$0` Forever):**
 > ```text

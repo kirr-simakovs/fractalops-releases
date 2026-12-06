@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "fractalops-evolution": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "plugins/fractalops-evolution-core/mcp-server/fractalops_mcp_server.py"
+      ],
+      "env": {
+        "FOPS_OFFLINE_ONLY": "1"
+      }
+    },
+    "monosnap-visual-qa": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "plugins/monosnap-visual-qa/scripts/monosnap_visual_qa_mcp.py"
+      ],
+      "env": {
+        "FOPS_OFFLINE_ONLY": "1"
+      }
+    }
+  }
+}

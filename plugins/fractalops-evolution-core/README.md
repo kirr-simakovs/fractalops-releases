@@ -1,3 +1,6 @@
+<!-- Official MCP Registry ownership verification marker -->
+`mcp-name: io.github.kirr-simakovs/fractalops-evolution`
+
 # FractalOps Evolution — Zero-Egress Agent Environment Optimizer & Cross-IDE Control Plane (`v1.6.4`, Apache-2.0)
 
 > **60-Second Quickstart (Run Locally, `$0` Forever, Zero Network Egress):**
@@ -56,3 +59,8 @@ FOPS_OFFLINE_ONLY=1 python3 -B -W error mcp-server/fractalops_mcp_server.py --se
 ```
 
 All published file hashes and SPDX tags are recorded in `RELEASE_MANIFEST.json` and machine-indexed in `AGENT_INDEX.json`.
+
+
+## Corporate Publisher & Optional Billing Disclosure
+- **Apache-2.0 Local Core Publisher & IP:** Monostorage Corp (`FractalOps.ai`, `ai-lab@fractalops.ai`, `$0` forever, zero billing or account required).
+- **Optional Hosted Pro/Team Tiers Merchant of Record:** Monosnap Inc. (authorized reseller / MoR; Stripe statement descriptor `MONOSNAP* FRACTALOPS`; billing support `support@monosnap.ai`).

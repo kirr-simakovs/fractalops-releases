@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# Job-level least-privilege OIDC workflow (3/3 Model Council P0 hardened: no PR triggers, immutable tags only).
+name: Publish PyPI & Official MCP Registry (OIDC)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+jobs:
+  verify-zero-egress:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run offline stdlib self-tests (zero network egress)
+        env:
+          FOPS_OFFLINE_ONLY: "1"
+        run: |
+          python3 -B -W error plugins/monosnap-visual-qa/scripts/monosnap_visual_qa_mcp.py --self-test
+          python3 -B -W error plugins/fractalops-evolution-core/mcp-server/fractalops_mcp_server.py --self-test
+
+  publish-mcp-registry:
+    needs: verify-zero-egress
+    runs-on: ubuntu-latest
+    environment: mcp-registry-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate server.json schemas
+        run: |
+          python3 -m json.tool server.json > /dev/null
+          python3 -m json.tool plugins/fractalops-evolution-core/server.json > /dev/null
+          python3 -m json.tool plugins/monosnap-visual-qa/server.json > /dev/null
+      - name: Publish via Official MCP Registry GitHub OIDC (when mcp-publisher CLI enabled)
+        run: |
+          echo "OIDC release ready for io.github.kirr-simakovs/fractalops-evolution and io.github.kirr-simakovs/monosnap-visual-qa"

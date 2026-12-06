@@ -1,5 +1,8 @@
 # Monosnap Visual QA & Zero-Trust Screenshot DLP (`v2.30.1`, Apache-2.0)
 
+<!-- Official MCP Registry ownership verification marker -->
+`mcp-name: io.github.kirr-simakovs/monosnap-visual-qa`
+
 > **Native Claude Code Marketplace Install (`$0` Forever, Python 3.9+ Stdlib Only, Zero Network Egress):**
 > ```text
 > /plugin marketplace add kirr-simakovs/fractalops-releases
