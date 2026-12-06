@@ -44,7 +44,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 
 DEFAULT_NON_DEPLOY_PATHS = [
     "*.md",

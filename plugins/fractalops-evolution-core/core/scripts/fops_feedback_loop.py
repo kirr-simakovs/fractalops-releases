@@ -24,7 +24,7 @@ from typing import Any
 
 from fops_egress_council import scrub_payload
 
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 SEVERITY_WEIGHT = {"CRITICAL": 4.0, "HIGH": 3.0, "MEDIUM": 2.0, "LOW": 1.0, "INFO": 0.5}
 
 

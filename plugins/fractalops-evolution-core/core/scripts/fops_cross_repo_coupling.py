@@ -2,21 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Kirr Simakovs / FractalOps.ai (https://fractalops.ai) & Monosnap.ai (https://monosnap.ai). All Rights Reserved.
 """
-FractalOps Evolution v1.5.1 — Option B: Zero-Noise Cross-Repo Coupling, Shared DB Migration Parity & Deploy Order Engine
-(`fops_cross_repo_coupling.py`, Python 3.9+ stdlib only, 100% local read-only, ZERO network egress).
+FractalOps Evolution v1.5.4 — Option B: Zero-Checkout Pure Git-Object Tree Cross-Repo Coupling, Shared DB Migration Parity & Deploy Order Engine
+(`fops_cross_repo_coupling.py`, Python 3.9+ stdlib only, 100% local read-only, ZERO network egress by default).
 
-High-signal production architecture (zero worktree noise, zero false cycles, zero false consumer alarms):
-1. Tracked-Files-Only Scanning (`git ls-files -z`):
-   - Automatically skips untracked `.claude/worktrees/`, agent sandboxes, `.gitignore`d outputs, `node_modules/`, `dist/`.
-2. Role-Aware Shared DB Migrations & Schema Parity (`migrations_mode`: `"owner"` | `"mirror"` | `"consumer"` or `schema_check_only: true`):
-   - Between `"owner"` and `"mirror"` repos: verifies byte-for-byte SHA-256 parity of migration files (`MIGRATION_CONTENT_DRIFT`, `MIGRATION_MISSING_IN_PEER`).
-   - For `"consumer"` (`schema_check_only: true`) repos: NEVER demands duplicate SQL migration history; checks `schema.prisma` / `schema.sql` parity directly against the DB owner (`SCHEMA_CONTENT_DRIFT` vs `schema_parity_ok`).
+High-signal multi-agent architecture (zero checkout mutations, zero worktree noise, zero false cycles, zero false consumer alarms):
+1. Pure Git-Object Tree Scanning (`git ls-tree -r -l -z <ref>` + batched `git cat-file --batch`):
+   - Audits authoritative refs (`origin/<branch>` / `live` / explicit SHA) directly from immutable Git objects without ever touching or reading local working trees (immune to stale/detached parallel-agent checkouts and untracked `.claude/worktrees/`).
+   - Emits `products_refs`, `worktree_warnings`, and a 1-line reassuring `summary.worktree_audit_note`.
+2. Role-Aware Shared DB Migrations & Schema Parity (`migrations_mode`: `"owner"` | `"mirror"` | `"co_owner"` | `"consumer"` or `schema_check_only: true`):
+   - Reads schemas and migrations up to 8 MiB (with explicit `skipped_too_large` transparency) and compares byte-for-byte / normalized parity cleanly.
 3. Authoritative Pre-Merge Deploy Order (`depends_on` + `shared_db_owner` > heuristics):
-   - Explicit `depends_on` and `shared_db_owner` edges are authoritative; inferred edges NEVER reverse or create cycles against authoritative edges (downstream drift is surfaced as a finding, not a fake cycle).
-4. Declared Shared Code Mirrors (`shared_code_mirrors: [{name, from, to, paths}]`):
-   - Byte-identical files inside declared mirrors are `OK` (`mirrors_in_sync`, zero noise!).
-   - Diverged or missing files inside declared mirrors emit high-signal `MIRROR_DRIFT` / `MIRROR_FILE_MISSING` with `newer_repo`.
-   - When `shared_code_mirrors` is configured, noisy undeclared heuristic clone scans stay off by default (opt-in via `--scan-undeclared-clones`).
+   - Explicit `depends_on` and `shared_db_owner` edges are authoritative; inferred edges NEVER reverse or create cycles against authoritative edges.
+4. Declared Shared Code Mirrors (`shared_code_mirrors: [{name, from, to, from_ref, to_ref, mode, paths}]`):
+   - Supports `"mode": "full" | "subset"` and symmetric `"from_ref"` / `"to_ref"` (`"live"`, `"origin/main"`, or any SHA) with instant Git blob OID equality.
 """
 from __future__ import annotations
 
@@ -31,7 +29,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 
 SKIP_DIRS = {
     ".git", ".claude", ".cursor", ".codex", ".worktrees", "worktrees",
@@ -1095,8 +1093,22 @@ def analyze_cross_repo_coupling(
         if ri.get("worktree_warning"):
             worktree_warnings.append({"product": pid, "warning": ri["worktree_warning"]})
 
+    refs_used = sorted({str(v.get("ref_used") or "") for v in products_refs.values() if v.get("ref_used")})
+    refs_label = ", ".join(refs_used) if refs_used else "git_objects"
+    if worktree_warnings:
+        worktree_audit_note = (
+            f"INFO: Audited from authoritative Git object trees ({refs_label}); "
+            f"{len(worktree_warnings)}/{len(product_ids)} local worktrees are detached or behind — "
+            "this does NOT affect audit accuracy and working trees were not modified."
+        )
+    else:
+        worktree_audit_note = (
+            f"INFO: Audited from authoritative Git object trees ({refs_label}); "
+            "all local worktrees match audited refs."
+        )
+
     return {
-        "schema_version": "fractalops_cross_repo_coupling_v1.5.3",
+        "schema_version": "fractalops_cross_repo_coupling_v1.5.4",
         "version": VERSION,
         "offline_only": os.environ.get("FOPS_OFFLINE_ONLY", "1").strip() == "1",
         "products_scanned": len(product_ids),
@@ -1114,6 +1126,7 @@ def analyze_cross_repo_coupling(
             "mirror_drifts": sum(1 for f in mirror_findings if f["kind"] == "MIRROR_DRIFT"),
             "mirror_files_missing": sum(1 for f in mirror_findings if f["kind"] == "MIRROR_FILE_MISSING"),
             "skipped_too_large_count": len(all_skipped_large),
+            "worktree_audit_note": worktree_audit_note,
             "worktree_warnings_count": len(worktree_warnings),
             "undeclared_code_drifts": sum(1 for f in shared_code_findings if f["kind"] == "SHARED_CODE_DRIFT"),
             "undeclared_exact_clones": sum(1 for f in shared_code_findings if f["kind"] == "SHARED_CODE_EXACT_CLONE"),
@@ -1259,6 +1272,7 @@ def run_self_test() -> int:
             "large_380kb_schema_from_ref_ok": True,
             "live_to_live_subset_mirror_ok": True,
             "co_owner_zero_false_missing_migrations": True,
+            "worktree_audit_note_in_summary": "does NOT affect audit accuracy" in str(rep["summary"].get("worktree_audit_note", "")),
             "has_dependency_cycle": False,
         }))
     return 0

@@ -6,14 +6,14 @@
     "email": "ai-lab@monosnap.ai"
   },
   "metadata": {
-    "description": "Official FractalOps.ai Cross-IDE Prescriptive Fractional AI CTO & Delivery Integrity Hub (v1.5.3: Zero-Checkout Pure Git-Object Tree Auditing via git ls-tree + git cat-file --batch, ref_used/sha_used + worktree_warnings, and symmetric from_ref + to_ref mirrors).",
-    "version": "1.5.3",
-    "version_seq": 14
+    "description": "Official FractalOps.ai Cross-IDE Prescriptive Fractional AI CTO & Delivery Integrity Hub (v1.5.4 Stable Baseline: Zero-Checkout Pure Git-Object Tree Auditing via git ls-tree + git cat-file --batch, summary.worktree_audit_note, symmetric from_ref + to_ref mirrors, and Multi-Product Hard Done Gate).",
+    "version": "1.5.4",
+    "version_seq": 15
   },
   "plugins": [
     {
       "name": "fractalops-evolution",
-      "version": "1.5.3",
+      "version": "1.5.4",
       "description": "Zero-egress Prescriptive Fractional AI CTO, Multi-Product Deploy Drift (exact --workflow query, secret-scrubbed --log-failed stop-reason, Fly.io machine tags, docs-only filter), Hard Done Gate & Option B Cross-Repo Coupling / Shared DB Migration Parity Engine (Apache-2.0 Local Core, 10/10 offline self-tests).",
       "author": {
         "name": "Kirr Simakovs",
@@ -24,8 +24,8 @@
       "license": "Apache-2.0",
       "source": {
         "source": "archive",
-        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.5.3.zip",
-        "sha256": "bbe40c63902907988f61aa6e1129c3d21ef81b916be68a3942aaae4b71351a65"
+        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.5.4.zip",
+        "sha256": "61440895ed3679655716631808d2521f6e624ba8fcc498d355bd9fd5a52301d5"
       }
     }
   ]

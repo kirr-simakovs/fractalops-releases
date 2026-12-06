@@ -1,12 +1,12 @@
 {
   "schema_version": "fractalops_oss_release_manifest_v1",
   "package": "fractalops-evolution-core",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "license": "Apache-2.0",
   "author": "Kirr Simakovs",
   "canonical_linkedin": "https://www.linkedin.com/in/kirr-simakovs-364a69190/",
-  "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.5.3.zip",
-  "cdn_release_zip_sha256": "bbe40c63902907988f61aa6e1129c3d21ef81b916be68a3942aaae4b71351a65",
+  "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.5.4.zip",
+  "cdn_release_zip_sha256": "61440895ed3679655716631808d2521f6e624ba8fcc498d355bd9fd5a52301d5",
   "third_party_runtime_deps": [],
   "file_count": 58,
   "files": [
@@ -31,7 +31,7 @@
     {
       "path": "README.md",
       "bytes": 2365,
-      "sha256": "f71ed1e077cbaaf116ae76496d0d69e95863a72511f9bf978e31b694c073585a",
+      "sha256": "6ad07f71d47f8f1d105f03dc428cbacf4f1dfdf081b4ed27deed0cc8b052ad3f",
       "spdx": "Apache-2.0"
     },
     {
@@ -43,7 +43,7 @@
     {
       "path": "SHA256SUMS.txt",
       "bytes": 5661,
-      "sha256": "5bc6846d1c29577a1e1fb086ec859fad1ac966c85e1e14bc42b98ffccee1c3c7",
+      "sha256": "f609a80c2510e1083d03b6118bc36ed7a4e7f0b36a6dbe5c79a72abcc333fd58",
       "spdx": "Apache-2.0"
     },
     {
@@ -85,7 +85,7 @@
     {
       "path": "claude-code/.claude-plugin/plugin.json",
       "bytes": 924,
-      "sha256": "e0844767188b9c4db94e560e8a38e30f4740af21ecd36a193d29eed7bcfc5d3c",
+      "sha256": "18a3584386bfdb6259ffec2c32f237094a1d8188297b415b9587543d6e7d0ff5",
       "spdx": "Apache-2.0"
     },
     {
@@ -114,8 +114,8 @@
     },
     {
       "path": "claude-code/commands/cross-repo-coupling.md",
-      "bytes": 2243,
-      "sha256": "29f3651bc3a361d202cb48eeeb0d2886bd34ad728a7eca64ec09070739985919",
+      "bytes": 2249,
+      "sha256": "63ada15e00cb7e3b9f80409c22b0693d1adc41b487cccffc0b202fe635269473",
       "spdx": "Apache-2.0"
     },
     {
@@ -180,8 +180,8 @@
     },
     {
       "path": "core/scripts/fops_cross_repo_coupling.py",
-      "bytes": 59809,
-      "sha256": "5f4acc6d1781ee9f3152affe9e6859ab02463186a9a02d4d03c276bda5490629",
+      "bytes": 60575,
+      "sha256": "c41260f8675ccf7450b871142182b2eae6d82e47bc1c95cb2d44b23ac3bc0c1a",
       "spdx": "Apache-2.0"
     },
     {
@@ -193,13 +193,13 @@
     {
       "path": "core/scripts/fops_delivery_audit.py",
       "bytes": 38325,
-      "sha256": "ca6af35acbc165aaf97ad29d8aa37b8ad4e5f83a94d5ef530e7162b711ecb5f2",
+      "sha256": "eb50ce94b0c5b437ea168f244a018994925b2dee13efe09aa9646fd773d17ecc",
       "spdx": "Apache-2.0"
     },
     {
       "path": "core/scripts/fops_done_gate.py",
       "bytes": 53932,
-      "sha256": "6a6ce08724039d63887df8eca4fc51492ded67b106b7b35470a02a6576879bf5",
+      "sha256": "2c738b9982aec8d285d4cf42b26017f0fb3605211b470137a67bb70732793475",
       "spdx": "Apache-2.0"
     },
     {
@@ -211,13 +211,13 @@
     {
       "path": "core/scripts/fops_egress_council.py",
       "bytes": 12547,
-      "sha256": "50eac1f8df6c8f3260051443b656530e376b1f1a8c726eb73df43ccab2dcb3c1",
+      "sha256": "4b43fb38cd4e65c769d94427ffbcaa2057a0552db1b136cf9c07bd291f12d1ce",
       "spdx": "Apache-2.0"
     },
     {
       "path": "core/scripts/fops_feedback_loop.py",
       "bytes": 7757,
-      "sha256": "6c147a55594c9cc62e334625e50eb180715c04df237949718610b9da9ac90feb",
+      "sha256": "b2b8e834ffda450140f6c05bad2e1b101e0f21989d57350b0b001c3080a6aa1c",
       "spdx": "Apache-2.0"
     },
     {
@@ -258,14 +258,14 @@
     },
     {
       "path": "marketplace/marketplace.json",
-      "bytes": 1423,
-      "sha256": "babbd624516db85535154c22e1f0c3a0c565ae5799f376d56d7eff080bee09f5",
+      "bytes": 1459,
+      "sha256": "cc153f2eb79ba8eecc2121a4188ba6568a5b31e0f428fc73a0e40d7ebc9c0a87",
       "spdx": "Apache-2.0"
     },
     {
       "path": "mcp-server/fractalops_mcp_server.py",
       "bytes": 10888,
-      "sha256": "cac382944bc14005ac3c606de7e7f4db018e56e782503ede23b7eef0e1ed07f9",
+      "sha256": "e9dc2d418e3df18eb4e1c55068ef9d67d53dfd6f7a08d3b35113c3daf60b9c45",
       "spdx": "Apache-2.0"
     },
     {
@@ -343,7 +343,7 @@
     {
       "path": "vscode-extension/package.json",
       "bytes": 1595,
-      "sha256": "105e9207026db0cc8122221473245e4a9c81290c6b1292dafb2644b5f817b497",
+      "sha256": "ef7ecb61779bfc14de17e0de31115b1ded87a13aa67579a0ca81111c566cfcc9",
       "spdx": "Apache-2.0"
     },
     {
