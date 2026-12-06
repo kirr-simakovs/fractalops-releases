@@ -1,0 +1,25 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/server.json",
+  "name": "io.github.kirr-simakovs/monosnap-visual-qa",
+  "title": "Monosnap Visual QA & Zero-Trust Screenshot DLP (MCP)",
+  "description": "Zero-egress Python 3.9+ stdlib MCP server from Monosnap.ai: strips PNG EXIF/tEXt metadata leaks, detects exposed secrets/local paths, and builds token-optimized Visual Bug Context Packs.",
+  "version": "2.30.0",
+  "license": "Apache-2.0",
+  "homepage": "https://monosnap.ai/?ref=mcp_registry",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kirr-simakovs/fractalops-releases",
+    "subdirectory": "plugins/monosnap-visual-qa"
+  },
+  "transport": {
+    "type": "stdio",
+    "command": "python3",
+    "args": [
+      "-B",
+      "scripts/monosnap_visual_qa_mcp.py"
+    ],
+    "env": {
+      "FOPS_OFFLINE_ONLY": "1"
+    }
+  }
+}

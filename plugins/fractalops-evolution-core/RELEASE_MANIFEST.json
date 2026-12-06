@@ -8,7 +8,7 @@
   "cdn_release_zip": "https://fractalops.ai/plugin/fractalops-evolution-1.6.4.zip",
   "cdn_release_zip_sha256": "6f6f2be64cd6ee7294551a95d08730e8578622c54bd704017139f35ddf754c5a",
   "third_party_runtime_deps": [],
-  "file_count": 78,
+  "file_count": 80,
   "files": [
     {
       "path": ".claude-plugin/plugin.json",
@@ -26,6 +26,12 @@
       "path": "CITATION.cff",
       "bytes": 564,
       "sha256": "41f7f3aacdc3ddf00b4dde39f7f459879317cd803b3e955d237e3a7edb36cd60",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "Dockerfile",
+      "bytes": 364,
+      "sha256": "eb4e05c72731ee40203ab3e4a06bb17fff0ff2b22e9d92c8508559c846ae86f2",
       "spdx": "Apache-2.0"
     },
     {
@@ -428,6 +434,12 @@
       "path": "playbooks/08_premerge_adversarial_council_egress_guard.md",
       "bytes": 1534,
       "sha256": "7481531abdda23c68d340a347b583b2bd74d324e10eaf39e466a8a64a54316e7",
+      "spdx": "Apache-2.0"
+    },
+    {
+      "path": "pyproject.toml",
+      "bytes": 779,
+      "sha256": "071a6d60cc0d330200dcd32d7354429d400b973fb4fe405dea7efd591464bc2b",
       "spdx": "Apache-2.0"
     },
     {

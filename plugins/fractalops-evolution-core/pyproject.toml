@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fractalops-evolution-core"
+version = "1.6.4"
+description = "Zero-egress Python stdlib Claude Code + Codex agent environment auditor, context-pack router, and 9-tool local MCP server."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.9"
+authors = [{name = "Kirr Simakovs", email = "ai-lab@monosnap.ai"}]
+keywords = ["claude-code", "codex", "mcp-server", "agent-ops", "zero-trust", "context-optimization"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://fractalops.ai/evolution?ref=pypi"
+Repository = "https://github.com/kirr-simakovs/fractalops-releases"
+Security = "https://github.com/kirr-simakovs/fractalops-releases/blob/main/SECURITY.md"

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "fractalops",
-  "description": "FractalOps Evolution \u2014 Zero-egress Apache-2.0 Claude Code + Codex agent environment auditor, topic-routed context packs, and 9-tool local MCP server.",
+  "description": "FractalOps.ai & Monosnap.ai \u2014 Zero-egress Apache-2.0 Claude Code + Codex plugins for context-tax optimization, agent parity, and visual QA PII redaction.",
   "owner": {
     "name": "Kirr Simakovs",
     "email": "ai-lab@monosnap.ai"
@@ -19,6 +19,21 @@
         "source": "git-subdir",
         "url": "https://github.com/kirr-simakovs/fractalops-releases.git",
         "path": "plugins/fractalops-evolution-core",
+        "ref": "main"
+      }
+    },
+    {
+      "name": "monosnap-visual-qa",
+      "description": "Zero-egress visual QA & screenshot DLP plugin from Monosnap.ai: strip PNG EXIF/tEXt metadata leaks, detect exposed API secrets/local paths before GitHub upload, and emit token-optimized Visual Bug Context Packs ($0 Apache-2.0, stdlib only).",
+      "author": {
+        "name": "Kirr Simakovs"
+      },
+      "category": "security",
+      "homepage": "https://monosnap.ai/?ref=claude_marketplace",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/kirr-simakovs/fractalops-releases.git",
+        "path": "plugins/monosnap-visual-qa",
         "ref": "main"
       }
     }

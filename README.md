@@ -1,19 +1,22 @@
-## FractalOps Evolution (`v1.6.4` — Apache-2.0 `$0` Local Core & 9-Tool Zero-Egress MCP Server)
+## FractalOps Evolution (`v1.6.4`) & Monosnap Visual QA (`v2.30.0`) — Apache-2.0 `$0` Native Claude Code Marketplace & Zero-Egress MCP Servers
 
-> **Native Claude Code Marketplace Install (2 Commands, `$0` Forever):**
+> **Native Claude Code Marketplace Install (2 Plugins, `$0` Forever):**
 > ```text
 > /plugin marketplace add kirr-simakovs/fractalops-releases
 > /plugin install fractalops-evolution@fractalops
+> /plugin install monosnap-visual-qa@fractalops
 > ```
 > **60-Second Standalone CLI & Zero-Egress Self-Test (Claude Code, OpenAI Codex, Cursor, VS Code, Google Antigravity 2):**
 > ```bash
 > git clone --depth 1 https://github.com/kirr-simakovs/fractalops-releases.git
 > cd fractalops-releases/plugins/fractalops-evolution-core
 > FOPS_OFFLINE_ONLY=1 python3 -B -W error core/scripts/fops_agent_env_audit.py --self-test
+> FOPS_OFFLINE_ONLY=1 python3 -B -W error ../monosnap-visual-qa/scripts/monosnap_visual_qa_mcp.py --self-test
 > ```
-> **MCP Config (`mcp.json` / [`server.json`](./server.json) / [`glama.json`](./glama.json)):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
+> **MCP Config (`mcp.json` / [`server.json`](./server.json) / [`glama.json`](./glama.json) / [`Dockerfile`](./plugins/fractalops-evolution-core/Dockerfile)):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}},"monosnap-visual-qa":{"command":"python3","args":["-B","scripts/monosnap_visual_qa_mcp.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
 
-- **What it solves locally (`$0` forever, Python 3.9+ stdlib only, zero telemetry):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`git ls-tree` + `git cat-file --batch`) with **`11/11` offline self-tests PASS**.
+- **Plugin #1 — [`fractalops-evolution-core`](./plugins/fractalops-evolution-core/README.md) (`v1.6.4`, Apache-2.0):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`11/11` offline self-tests PASS).
+- **Plugin #2 — [`monosnap-visual-qa`](./plugins/monosnap-visual-qa/README.md) (`v2.30.0`, Apache-2.0, by [Monosnap.ai](https://monosnap.ai)):** Zero-egress screenshot & slide DLP auditor — atomically strips PNG `eXIf`/`tEXt`/`iTXt` metadata leaks, blocks exposed API keys/local paths before GitHub upload, and builds token-optimized Visual Bug Context Packs (`3`-tool local MCP server).
 - **Human & Agentic Discovery Hub:**
   - **Source & Docs (`Apache-2.0`):** [`plugins/fractalops-evolution-core/README.md`](./plugins/fractalops-evolution-core/README.md) · [`SECURITY.md`](./SECURITY.md) · [`RELEASE_MANIFEST.json`](./plugins/fractalops-evolution-core/RELEASE_MANIFEST.json)
   - **Machine-Readable Agent Views (Zero-JS):** [`AGENT_INDEX.json`](./plugins/fractalops-evolution-core/AGENT_INDEX.json) · [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json) · [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt) · [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json)

@@ -1,0 +1,32 @@
+{
+  "name": "monosnap-visual-qa",
+  "version": "2.30.0",
+  "description": "Zero-egress Monosnap Visual QA & Screenshot DLP: strip PNG EXIF/tEXt leaks, catch exposed secrets/local paths before upload, and emit token-optimized Visual Bug Context Packs.",
+  "author": {
+    "name": "Kirr Simakovs",
+    "url": "https://monosnap.ai"
+  },
+  "homepage": "https://monosnap.ai/?ref=claude_marketplace",
+  "repository": "https://github.com/kirr-simakovs/fractalops-releases",
+  "license": "Apache-2.0",
+  "keywords": [
+    "monosnap",
+    "visual-qa",
+    "screenshot",
+    "pii-redaction",
+    "mcp-server",
+    "zero-trust"
+  ],
+  "mcpServers": {
+    "monosnap-visual-qa": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "${CLAUDE_PLUGIN_ROOT}/scripts/monosnap_visual_qa_mcp.py"
+      ],
+      "env": {
+        "FOPS_OFFLINE_ONLY": "1"
+      }
+    }
+  }
+}
