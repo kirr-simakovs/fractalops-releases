@@ -2,7 +2,7 @@
 description: Create/refresh ~/FractalOps with a clean 00_START_HERE.md executive cockpit, hidden .internal/ plumbing, pinned repos.txt, and Prescriptive CTO Mode.
 ---
 
-# FractalOps Dedicated Sidebar Hub (`~/FractalOps` — v1.6.0)
+# FractalOps Dedicated Sidebar Hub (`~/FractalOps` — v1.6.1)
 
 1. Confirm with the user before creating `~/FractalOps` (never modifies any existing work repository).
 2. Create clean human-facing layout (hiding all raw scripts/telemetry inside `.internal/`):

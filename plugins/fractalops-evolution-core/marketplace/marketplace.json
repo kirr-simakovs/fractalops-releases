@@ -6,14 +6,14 @@
     "email": "ai-lab@monosnap.ai"
   },
   "metadata": {
-    "description": "Official FractalOps.ai Cross-IDE Agent Environment Optimizer & Claude<->Codex Parity Engine (v1.6.0: local 5-category audit for contradictions/duplications/stale refs/context bloat/parity gaps, safe 1-by-1 unified diff proposals with owner-rule protection + backup/rollback, and Before/After /metrics ROI; Done Gate + Coupling preserved unchanged).",
-    "version": "1.6.0",
-    "version_seq": 16
+    "description": "Official FractalOps.ai Cross-IDE Agent Environment Optimizer & Topic-Routed Context Pack Engine (v1.6.1: symlink-aware CLAUDE.md<->AGENTS.md PARITY_OK, zero product-repo mutations, zero-checkout Git-object stale-ref check, zero skill noise default, and 3-step On-Demand Context Pack routing cutting always-on token bloat for shared workspace folders).",
+    "version": "1.6.1",
+    "version_seq": 17
   },
   "plugins": [
     {
       "name": "fractalops-evolution",
-      "version": "1.6.0",
+      "version": "1.6.1",
       "description": "Zero-egress Prescriptive Fractional AI CTO, Multi-Product Deploy Drift (exact --workflow query, secret-scrubbed --log-failed stop-reason, Fly.io machine tags, docs-only filter), Hard Done Gate & Option B Cross-Repo Coupling / Shared DB Migration Parity Engine (Apache-2.0 Local Core, 10/10 offline self-tests).",
       "author": {
         "name": "Kirr Simakovs",
@@ -24,8 +24,8 @@
       "license": "Apache-2.0",
       "source": {
         "source": "archive",
-        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.6.0.zip",
-        "sha256": "2c3a957f26e7b5baecb85c6fc3ad230434c6025c6e345e1b4187753f31da2509"
+        "url": "https://fractalops.ai/plugin/fractalops-evolution-1.6.1.zip",
+        "sha256": "63aeffc7d2fba6f08a5051242f08643563813ee593808b2a7c97f8e5da2140ba"
       }
     }
   ]

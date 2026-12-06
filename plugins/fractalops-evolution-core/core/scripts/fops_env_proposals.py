@@ -2,17 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Kirr Simakovs / FractalOps.ai (https://fractalops.ai) & Monosnap.ai (https://monosnap.ai). All Rights Reserved.
 """
-FractalOps Evolution v1.6.0 — Safe One-by-One Diff Proposal Engine, Backup & Rollback
-(`fops_env_proposals.py`, Python 3.9+ stdlib only, 100% local, zero network egress).
+FractalOps Evolution v1.6.1 — Safe One-by-One Diff Proposal Engine, Topic-Routed Context Packs,
+Precondition-Verified Shrink Guard, Immutable Backup & Rollback (`fops_env_proposals.py`).
 
 Safety invariants:
-1. Default audit generates proposals ONLY in private local `~/.fractalops/proposals/<run_id>/` (0o700/0o600).
-2. Strictly ONE proposal applied per `--apply PROP-XXX --proposal-run <run_id> --yes` call.
-3. Hard Owner-Rule Protection: refuses to apply any proposal that shortens or removes owner rule
-   lines unless `--confirm-owner-rule-change` is explicitly passed alongside `--yes`.
-4. SHA-256 preflight rejects stale patches if the target file changed since audit.
-5. Every apply writes an immutable byte-for-byte backup + append-only journal entry and prints
-   an exact 1-command `--rollback <backup_id> --yes` command.
+1. NEVER generates file-edit proposals inside product repositories (PR-managed / shared by agents).
+   All file proposals target ONLY agent environment configs (`~/.claude/`, `~/.codex/`).
+2. Proposals staged privately in `~/.fractalops/proposals/<run_id>/` (0o700/0o600).
+3. Strictly ONE proposal applied per `--apply PROP-XXX --proposal-run <run_id> --yes` call.
+4. Hard Owner-Rule Protection:
+   - Never deletes or shortens owner text unless `--confirm-owner-rule-change` is passed.
+   - For oversized rule -> on-demand context-pack stubs (`ACTIVATE_ON_DEMAND_STUB`), enforces a
+     fail-closed SHA-256 precondition confirming the byte-for-byte verbatim copy ALREADY exists
+     in `~/.claude/context-packs/` before shrinking the always-on file!
+5. Immutable byte-for-byte backup + 1-command `--rollback <backup_id> --yes`.
 """
 from __future__ import annotations
 
@@ -28,9 +31,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
+ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"
+ROUTER_MARKER_END = "<!-- fractalops:topic-router:end -->"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -105,17 +110,63 @@ def _read_text_plain(path: Path) -> str:
         return ""
 
 
+def _is_inside_any(target: Path, roots: list[Path]) -> bool:
+    t_res = str(target.resolve()) if target.exists() else str(target.absolute())
+    for r in roots:
+        r_str = str(r.resolve()).rstrip("/") + "/"
+        if t_res == r_str[:-1] or t_res.startswith(r_str):
+            return True
+    return False
+
+
+def _extract_topic_slug(path: Path) -> str:
+    stem = re.sub(r"^[0-9]+[_-]+", "", path.stem).strip()
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-").lower()
+    return slug or path.stem.lower()
+
+
+def _extract_local_keywords(path: Path, text: str) -> list[str]:
+    """Derive topic keywords locally from filename stem and top markdown headings (never leaked in metadata report)."""
+    slug = _extract_topic_slug(path)
+    kws: list[str] = [slug]
+    for part in re.split(r"[-_.\s]+", slug):
+        if len(part) >= 3 and part not in ("rules", "rule", "project", "guide", "docs", "claude", "codex", "context"):
+            kws.append(part)
+    for ln in text.splitlines()[:80]:
+        s = ln.strip()
+        if s.startswith("# "):
+            title = re.sub(r"[`*_#()\[\]]+", " ", s[2:]).strip()
+            for tok in re.split(r"[\s/,|:;-]+", title):
+                low = tok.lower()
+                if len(low) >= 4 and low not in ("rules", "guide", "project", "context", "overview", "architecture", "system"):
+                    kws.append(low)
+                    if len(kws) >= 6:
+                        break
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for k in kws:
+        if k and k not in seen:
+            seen.add(k)
+            uniq.append(k)
+    return uniq[:6]
+
+
 def build_proposals(
     *,
     artifacts: list[dict[str, Any]],
+    repo_roots: list[Path],
     contradictions: list[dict[str, Any]],
     duplications: list[dict[str, Any]],
     stale_refs: list[dict[str, Any]],
     parity_gaps: list[dict[str, Any]],
+    oversized_always_on: list[dict[str, Any]],
     codex_dir: Path,
     claude_dir: Path,
-) -> list[dict[str, Any]]:
-    """Generate per-file unified diff proposals preserving owner rules by default."""
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Generate per-file unified diff proposals strictly inside agent env dirs (`~/.claude/`, `~/.codex/`).
+    NEVER proposes direct writes inside product repositories.
+    """
     by_path = {a["path"]: a for a in artifacts}
     proposals: list[dict[str, Any]] = []
     seq = 0
@@ -130,11 +181,17 @@ def build_proposals(
         requires_owner_deletion_confirm: bool = False,
         context_tokens_delta: int = 0,
         parity_delta: int = 0,
-    ) -> None:
+        precondition_copy_path: str = "",
+        precondition_copy_sha256: str = "",
+        step_order: int = 0,
+    ) -> str:
         nonlocal seq
+        # HARD INVARIANT: Never propose local edits inside product repos (PR-managed)
+        if _is_inside_any(target, repo_roots):
+            return ""
         old_text = _read_text_plain(target)
         if old_text == new_text:
-            return
+            return ""
         seq += 1
         pid = f"PROP-{seq:03d}"
         diff_lines = list(difflib.unified_diff(
@@ -150,49 +207,176 @@ def build_proposals(
             "why_one_line": why_one_line,
             "preserves_owner_rules": preserves_owner_rules,
             "requires_owner_deletion_confirm": requires_owner_deletion_confirm,
+            "step_order": step_order,
+            "precondition_copy_path": precondition_copy_path,
+            "precondition_copy_sha256": precondition_copy_sha256,
             "base_exists": target.is_file(),
             "base_sha256": sha256_text(old_text) if target.is_file() else "",
             "expected_impact": {"context_tokens_delta": context_tokens_delta, "parity_delta": parity_delta},
             "_unified_diff": "".join(diff_lines),
             "_new_text": new_text,
         })
+        return pid
 
-    # 1. Missing AGENTS.md / CLAUDE.md parity stub (strictly additive)
-    for gap in parity_gaps:
-        if gap["finding_type"] != "MISSING_AGENT_FILE_PARITY":
+    # 1. PRIORITY #1: Topic-Based On-Demand Context Pack Routing for Oversized Always-On Rules
+    # Works from shared parent workspace folders (matches topic keywords, NOT just cwd path!)
+    # AND keeps 100% of owner rule bytes verbatim in `~/.claude/context-packs/`.
+    packs_dir = claude_dir / "context-packs"
+    routed_items: list[dict[str, Any]] = []
+    router_rows: list[str] = []
+    total_savable = 0
+
+    for item in oversized_always_on:
+        src_path = Path(item["path"])
+        if _is_inside_any(src_path, repo_roots):
             continue
-        repo_root = Path(gap["repo_root"])
-        missing_agent = gap["missing_in_agent"]
-        src_name = Path(gap["present_path"]).name
-        target = (repo_root / "AGENTS.md") if missing_agent == "codex" else (repo_root / "CLAUDE.md")
-        heading = "Codex Agent Instructions" if missing_agent == "codex" else "Claude Code Instructions"
-        stub = (
-            f"# {heading}\n\n"
-            f"{PARITY_MARKER_BEGIN}\n"
-            f"Follow the canonical project engineering rules in `{src_name}` so Claude Code and Codex enforce identical constraints without drift.\n"
-            f"{PARITY_MARKER_END}\n"
-        )
-        _add(
-            target,
-            "MISSING_AGENT_FILE_PARITY",
-            f"Create {target.name} linked to {src_name} so Claude and Codex share one rule set.",
-            stub,
+        # Only auto-route files inside ~/.claude/rules/ or ~/.codex/rules/ (never move root CLAUDE.md itself)
+        in_rules_dir = ("/rules/" in src_path.as_posix())
+        if not in_rules_dir or item["path"] not in by_path:
+            continue
+        src_art = by_path[item["path"]]
+        src_text = src_art["_text"]
+        src_tokens = int(src_art["tokens"])
+        src_sha = src_art["sha256"]
+        slug = _extract_topic_slug(src_path)
+        keywords = _extract_local_keywords(src_path, src_text)
+        pack_path = packs_dir / src_path.name
+
+        # Step 1 (SAFE ADDITIVE): Copy full file byte-for-byte verbatim into ~/.claude/context-packs/
+        p_stage = _add(
+            pack_path,
+            "CONTEXT_PACK_STAGE_VERBATIM",
+            f"Step 1/3: Copy {src_path.name} ({src_tokens:,} tokens) verbatim into on-demand context-packs/ (0 bytes lost).",
+            src_text,
             preserves_owner_rules=True,
             requires_owner_deletion_confirm=False,
-            context_tokens_delta=est_tokens(stub),
-            parity_delta=1,
+            context_tokens_delta=0,
+            step_order=1,
         )
 
-    # 2. Missing canonical topics grouped per target file (strictly additive parity block)
+        # Step 3 (GATED BY PRECONDITION + OWNER CONFIRM): Replace always-on file with 6-line topic pointer stub
+        stub_text = (
+            f"# {slug} (On-Demand Context Pack Pointer)\n\n"
+            f"Full project rules ({src_tokens:,} tokens, 100% preserved verbatim) are stored off the always-on hot path at:\n"
+            f"`~/.claude/context-packs/{src_path.name}`\n\n"
+            f"- **When to load:** ONLY when the current user task or target repo relates to `{slug}` (keywords: {', '.join(keywords)}).\n"
+            f"- **When NOT to load:** Do not read this pack during unrelated product sessions.\n"
+        )
+        stub_tokens = est_tokens(stub_text)
+        saved_tokens = max(0, src_tokens - stub_tokens)
+        p_stub = _add(
+            src_path,
+            "ACTIVATE_ON_DEMAND_STUB",
+            f"Step 3/3: Replace always-on {src_path.name} with {stub_tokens}-token pointer stub (-{saved_tokens:,} tokens/turn; requires Step 1 copy verified).",
+            stub_text,
+            preserves_owner_rules=False,
+            requires_owner_deletion_confirm=True,
+            context_tokens_delta=-saved_tokens,
+            precondition_copy_path=str(pack_path),
+            precondition_copy_sha256=src_sha,
+            step_order=3,
+        )
+
+        total_savable += saved_tokens
+        router_rows.append(f"| `{slug}` | {', '.join(keywords)} | `~/.claude/context-packs/{src_path.name}` | ~{src_tokens:,} tok |")
+        routed_items.append({
+            "source_path": str(src_path),
+            "pack_path": str(pack_path),
+            "topic_slug": slug,
+            "current_always_on_tokens": src_tokens,
+            "stub_tokens": stub_tokens,
+            "estimated_tokens_saved_per_turn": saved_tokens,
+            "stage_proposal_id": p_stage,
+            "activate_stub_proposal_id": p_stub,
+        })
+
+    router_claude_pid = ""
+    router_codex_pid = ""
+    if router_rows:
+        router_table = (
+            f"{ROUTER_MARKER_BEGIN}\n"
+            "# Project Topic Router (Always-On Core -> On-Demand Context Packs)\n\n"
+            "Many sessions launch from a shared workspace folder rather than inside a single repo. "
+            "Keep this short core always loaded and load a heavy project pack ONLY when the user prompt, "
+            "mentioned product, or active files match its topic row:\n\n"
+            "| Topic | Trigger Keywords (editable by owner) | On-Demand Pack Path | Full Size |\n"
+            "|---|---|---|---|\n"
+            + "\n".join(router_rows)
+            + "\n\n"
+            "Rule: Before editing code or answering architecture questions for a listed topic, read its On-Demand Pack Path "
+            "(or grep relevant sections). Skip packs for unrelated projects to keep prompt cache warm and context tax low.\n"
+            f"{ROUTER_MARKER_END}\n"
+        )
+        router_file = claude_dir / "rules" / "00_project_topic_router.md"
+        router_claude_pid = _add(
+            router_file,
+            "TOPIC_ROUTER_INDEX",
+            f"Step 2/3: Add lightweight {est_tokens(router_table)}-token topic router in ~/.claude/rules/ so sessions from shared folders load packs by topic.",
+            router_table,
+            preserves_owner_rules=True,
+            requires_owner_deletion_confirm=False,
+            context_tokens_delta=est_tokens(router_table),
+            parity_delta=1,
+            step_order=2,
+        )
+
+        # Mirror the exact same router pointer into Codex global AGENTS.md (zero duplication of heavy packs!)
+        codex_agents = codex_dir / "AGENTS.md"
+        existing_codex = _read_text_plain(codex_agents)
+        codex_router_block = (
+            f"\n{ROUTER_MARKER_BEGIN}\n"
+            "## Shared On-Demand Project Context Packs (Claude <-> Codex Parity)\n"
+            "Load the matching pack ONLY when the task topic matches (same verbatim packs used by Claude Code):\n\n"
+            "| Topic | Trigger Keywords | On-Demand Pack Path | Full Size |\n"
+            "|---|---|---|---|\n"
+            + "\n".join(router_rows)
+            + f"\n{ROUTER_MARKER_END}\n"
+        )
+        if ROUTER_MARKER_BEGIN in existing_codex and ROUTER_MARKER_END in existing_codex:
+            new_codex = re.sub(
+                re.escape(ROUTER_MARKER_BEGIN) + r".*?" + re.escape(ROUTER_MARKER_END),
+                codex_router_block.strip(),
+                existing_codex,
+                flags=re.DOTALL,
+            )
+        else:
+            new_codex = existing_codex.rstrip() + ("\n" if existing_codex.strip() else "") + codex_router_block
+        router_codex_pid = _add(
+            codex_agents,
+            "TOPIC_ROUTER_CODEX_PARITY",
+            "Step 2b/3: Point ~/.codex/AGENTS.md to the exact same on-demand context packs for Claude<->Codex parity.",
+            new_codex,
+            preserves_owner_rules=True,
+            requires_owner_deletion_confirm=False,
+            context_tokens_delta=est_tokens(codex_router_block),
+            parity_delta=1,
+            step_order=2,
+        )
+
+    context_routing_plan = {
+        "enabled": bool(routed_items),
+        "architecture": "3-Layer Topic-Routed On-Demand Context Packs (works from shared workspace folders, 0 hooks required, 100% owner rule bytes preserved verbatim)",
+        "steps": [
+            "Step 1 (Safe Additive): Copy each heavy rule file byte-for-byte into ~/.claude/context-packs/ (0 bytes deleted).",
+            "Step 2 (Safe Additive): Add ~150-token 00_project_topic_router.md (+ optional Codex AGENTS.md pointer) mapping topic keywords -> pack paths.",
+            "Step 3 (Owner-Confirmed + SHA-256 Precondition): Replace always-on ~/.claude/rules/<heavy>.md with a 6-line pointer stub (refuses unless Step 1 verbatim copy matches SHA-256; instant 1-command rollback).",
+        ],
+        "router_claude_proposal_id": router_claude_pid,
+        "router_codex_proposal_id": router_codex_pid,
+        "heavy_files_count": len(routed_items),
+        "estimated_total_tokens_saved_per_turn": total_savable,
+        "packs": routed_items,
+    }
+
+    # 2. Global Claude <-> Codex canonical rule parity (strictly inside ~/.claude/ or ~/.codex/, NEVER product repos)
     by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for gap in parity_gaps:
         if gap["finding_type"] not in ("RULE_MISSING_IN_CODEX", "RULE_MISSING_IN_CLAUDE"):
             continue
+        if gap.get("scope") != "global":
+            continue
         t_agent = "codex" if gap["finding_type"] == "RULE_MISSING_IN_CODEX" else "claude"
-        if gap.get("scope") == "project" and gap.get("repo_root"):
-            t_path = Path(gap["repo_root"]) / ("AGENTS.md" if t_agent == "codex" else "CLAUDE.md")
-        else:
-            t_path = (codex_dir / "AGENTS.md") if t_agent == "codex" else (claude_dir / "CLAUDE.md")
+        t_path = (codex_dir / "AGENTS.md") if t_agent == "codex" else (claude_dir / "CLAUDE.md")
         by_target[str(t_path)].append(gap)
 
     for t_str, gaps in sorted(by_target.items()):
@@ -227,7 +411,7 @@ def build_proposals(
         _add(
             t_path,
             gaps[0]["finding_type"],
-            f"Align {len(bullets)} canonical rule topic(s) into {t_path.name} without altering existing owner rules.",
+            f"Align {len(bullets)} global rule topic(s) into {t_path.name} without altering existing owner rules.",
             new_text,
             preserves_owner_rules=True,
             requires_owner_deletion_confirm=False,
@@ -235,10 +419,10 @@ def build_proposals(
             parity_delta=len(bullets),
         )
 
-    # 3. Stale reference annotations (non-destructive; never deletes owner line)
+    # 3. Verified stale refs inside global ~/.claude/ or ~/.codex/ ONLY (never product repos)
     stale_by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for sf in stale_refs:
-        if sf["finding_type"] in ("STALE_FILE_REF", "STALE_BRANCH_REF") and sf["path"] in by_path:
+        if sf["finding_type"] == "STALE_FILE_REF" and sf["path"] in by_path and not _is_inside_any(Path(sf["path"]), repo_roots):
             stale_by_file[sf["path"]].append(sf)
 
     for f_path, items in sorted(stale_by_file.items()):
@@ -257,44 +441,19 @@ def build_proposals(
         _add(
             Path(f_path),
             "STALE_FILE_REF",
-            f"Flag {len(items)} dead file/branch reference(s) in {Path(f_path).name} for owner update.",
+            f"Flag {len(items)} verified dead home-env reference(s) in {Path(f_path).name} for owner review.",
             new_text,
             preserves_owner_rules=True,
             requires_owner_deletion_confirm=False,
         )
 
-    # 4. Contradiction review tags (non-destructive; owner picks the winning rule)
-    contra_by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for cf in contradictions:
-        if cf["finding_type"] in ("RULE_CONTRADICTION", "MUTUAL_EXCLUSION_CONFLICT"):
-            tp = cf.get("secondary_path") or cf.get("path") or ""
-            if tp in by_path:
-                contra_by_file[tp].append(cf)
-
-    for f_path, items in sorted(contra_by_file.items()):
-        old_text = by_path[f_path]["_text"]
-        notes = sorted({
-            f"<!-- fractalops:conflict-review topic={it['topic']} vs={Path(it['primary_path']).name}:{it['primary_line']} -->"
-            for it in items
-        })
-        if any(n in old_text for n in notes):
-            continue
-        _add(
-            Path(f_path),
-            items[0]["finding_type"],
-            f"Mark {len(items)} contradiction(s) in {Path(f_path).name} so owner resolves priority safely.",
-            old_text.rstrip() + "\n" + "\n".join(notes) + "\n",
-            preserves_owner_rules=True,
-            requires_owner_deletion_confirm=False,
-        )
-
-    # 5. Intra-agent deduplication proposal (explicitly gated by requires_owner_deletion_confirm=True)
+    # 4. Intra-agent duplication cleanup inside ~/.claude/ or ~/.codex/ ONLY (gated by --confirm-owner-rule-change)
     seen_dup: set[str] = set()
     for df in duplications:
         if df["finding_type"] != "INTRA_AGENT_DUPLICATION":
             continue
         sec_path = df["duplicate_path"]
-        if sec_path in seen_dup or sec_path not in by_path:
+        if sec_path in seen_dup or sec_path not in by_path or _is_inside_any(Path(sec_path), repo_roots):
             continue
         seen_dup.add(sec_path)
         old_text = by_path[sec_path]["_text"]
@@ -315,7 +474,7 @@ def build_proposals(
             context_tokens_delta=-int(df["wasted_tokens"]),
         )
 
-    return proposals
+    return proposals, context_routing_plan
 
 
 def stage_proposals(proposals: list[dict[str, Any]], run_id: str, state_root: Path | None = None) -> str:
@@ -362,8 +521,10 @@ def show_local_proposal(proposal_id: str, run_id: str, state_root: Path | None =
         "target_path": prop["target_path"],
         "finding_type": prop["finding_type"],
         "why_one_line": prop["why_one_line"],
+        "step_order": prop.get("step_order", 0),
         "preserves_owner_rules": prop["preserves_owner_rules"],
         "requires_owner_deletion_confirm": prop["requires_owner_deletion_confirm"],
+        "precondition_copy_path": prop.get("precondition_copy_path", ""),
         "unified_diff": diff_path.read_text(encoding="utf-8") if diff_path.is_file() else "",
     }
 
@@ -384,8 +545,21 @@ def apply_single_proposal(
             "ok": False,
             "error": "OWNER_RULE_DELETION_GUARD_BLOCKED",
             "proposal_id": proposal_id,
-            "hint": "Proposal shortens/removes owner text; pass --confirm-owner-rule-change alongside --yes after diff review.",
+            "hint": "Proposal shortens/replaces owner text; pass --confirm-owner-rule-change alongside --yes after diff review.",
         }
+    pre_path_str = str(prop.get("precondition_copy_path") or "").strip()
+    pre_sha = str(prop.get("precondition_copy_sha256") or "").strip()
+    if pre_path_str and pre_sha:
+        pre_path = Path(pre_path_str)
+        if not pre_path.is_file() or sha256_bytes(pre_path.read_bytes()) != pre_sha:
+            return {
+                "ok": False,
+                "error": "PRECONDITION_VERBATIM_COPY_MISSING",
+                "proposal_id": proposal_id,
+                "required_copy_path": pre_path_str,
+                "hint": "Apply Step 1 (CONTEXT_PACK_STAGE_VERBATIM) first so 100% of owner rule bytes exist verbatim before replacing with stub.",
+            }
+
     target = Path(prop["target_path"])
     existed = target.is_file()
     cur_bytes = target.read_bytes() if existed else b""
@@ -438,9 +612,13 @@ def apply_single_proposal(
         "target_path": str(target),
         "backup_id": backup_id,
         "rollback_command": f"python3 fops_agent_env_audit.py --rollback {backup_id} --yes",
-        "original_sha256": cur_sha[:12],
-        "after_sha256": after_sha[:12],
+        "original_sha256": current_sha_short(cur_sha),
+        "after_sha256": current_sha_short(after_sha),
     }
+
+
+def current_sha_short(s: str) -> str:
+    return s[:12] if s else ""
 
 
 def rollback_backup(backup_id: str, *, yes: bool = False, state_root: Path | None = None) -> dict[str, Any]:

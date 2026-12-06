@@ -36,7 +36,7 @@ from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 TOOLS = [
     {
@@ -201,8 +201,11 @@ def handle_request(req: dict) -> dict | None:
             c_dir = Path(str(args.get("claude_dir") or "~/.claude")).expanduser()
             x_dir = Path(str(args.get("codex_dir") or "~/.codex")).expanduser()
             raw_repos = args.get("repos") or []
-            repo_paths = [Path(str(r)).expanduser().resolve() for r in raw_repos if Path(str(r)).expanduser().is_dir()]
-            res = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repo_paths, save_proposals=True)
+            repo_specs = [
+                {"id": Path(str(r)).expanduser().resolve().name, "repo_path": str(Path(str(r)).expanduser().resolve()), "branch": "main"}
+                for r in raw_repos if Path(str(r)).expanduser().is_dir()
+            ]
+            res = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repo_specs, save_proposals=True)
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
         return {
