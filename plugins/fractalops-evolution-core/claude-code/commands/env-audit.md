@@ -1,5 +1,5 @@
 ---
-description: Run 100% offline Claude Code + Codex Agent Environment Audit (contradictions, duplications, stale refs, context bloat, parity gaps), stage safe 1-by-1 diff proposals with backup/rollback, and compare before/after /metrics (v1.6.1).
+description: Run 100% offline Claude Code + Codex Agent Environment Audit (contradictions, duplications, stale refs, context bloat, parity gaps), stage safe 1-by-1 diff proposals with backup/rollback, and compare before/after /metrics (v1.6.2).
 ---
 
 Run FractalOps Agent Environment Auditor & Claude<->Codex Parity Engine (`FOPS_OFFLINE_ONLY=1`, zero egress, report contains ONLY paths & finding types -- never raw rule text):

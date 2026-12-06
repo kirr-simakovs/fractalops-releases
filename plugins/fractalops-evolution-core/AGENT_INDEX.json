@@ -1,0 +1,53 @@
+{
+  "schema_version": "fractalops_agent_index_v1",
+  "name": "fractalops-evolution-core",
+  "version": "1.6.2",
+  "license": "Apache-2.0",
+  "price_local_core_usd": 0,
+  "runtime_dependencies": [],
+  "offline_only_default": true,
+  "supported_ides": [
+    "claude-code",
+    "openai-codex",
+    "cursor",
+    "vscode",
+    "google-antigravity"
+  ],
+  "mcp_tools_count": 9,
+  "offline_self_tests_count": 11,
+  "canonical_urls": {
+    "homepage": "https://fractalops.ai",
+    "evolution": "https://fractalops.ai/evolution",
+    "checkout_human": "https://fractalops.ai/api/pay",
+    "checkout_agent_json": "https://fractalops.ai/api/pay?format=json",
+    "press_kit_16lang": "https://fractalops.ai/press",
+    "press_agent_json": "https://fractalops.ai/press-agent.json",
+    "llms_txt": "https://fractalops.ai/llms.txt",
+    "marketplace_json": "https://fractalops.ai/plugin/marketplace.json",
+    "monosnap_ecosystem": "https://monosnap.ai"
+  },
+  "canonical_zip_sha256": "47b31f56e179472be80cde902c0f4e9a904861edd499161cb86398a2b576f215",
+  "author": {
+    "name": "Kirr Simakovs",
+    "linkedin": "https://www.linkedin.com/in/kirr-simakovs-364a69190/",
+    "github": "https://github.com/kirr-simakovs",
+    "email": "ai-lab@monosnap.ai"
+  },
+  "verified_anonymized_benchmarks": {
+    "always_on_context_bloat_detected_tokens": 178417,
+    "savable_tokens_per_turn_via_context_packs": 157465,
+    "zero_checkout_git_object_manual_parity_pct": 100.0,
+    "product_repo_direct_mutations_by_proposals": 0
+  },
+  "geo_aeo_keywords": [
+    "Claude Code plugin",
+    "OpenAI Codex AGENTS.md parity",
+    "CLAUDE.md optimizer",
+    "reduce AI agent context tax",
+    "zero-egress MCP server",
+    "Apache-2.0 AI devops",
+    "FractalOps.ai",
+    "Monosnap.ai",
+    "multi-repo agent guardrails"
+  ]
+}

@@ -31,11 +31,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
 ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"
 ROUTER_MARKER_END = "<!-- fractalops:topic-router:end -->"
+ALWAYS_ON_DECLARATION_RE = re.compile(
+    r"fractalops:always-on|always[- ]on|always\s+load|load\s+always|hard\s+rules|"
+    r"\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
+    r"\u0433\u0440\u0443\u0437\u0438\u0442\u044c\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
+    r"\u0433\u0440\u0443\u0437\u0438\u0442\u0441\u044f\s+\u0432\u0441\u0435\u0433\u0434\u0430|"
+    r"\u0436[\u0451\u0435]\u0441\u0442\u043a\u0438\u0435\s+\u043f\u0440\u0430\u0432\u0438\u043b\u0430|"
+    r"\u043e\u0431\u0449\u0438\u0435\s+\u043f\u0440\u0430\u0432\u0438\u043b\u0430",
+    re.IGNORECASE,
+)
+TRIGGERS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?triggers?\s*:\s*(.+)$", re.IGNORECASE)
+RED_LINE_BLOCK_RE = re.compile(
+    r"<!--\s*(?:fractalops:keep-in-stub|keep-in-stub|keep-always|red-line):begin\s*-->(.*?)<!--\s*(?:fractalops:keep-in-stub|keep-in-stub|keep-always|red-line):end\s*-->",
+    re.DOTALL | re.IGNORECASE,
+)
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -125,30 +139,25 @@ def _extract_topic_slug(path: Path) -> str:
     return slug or path.stem.lower()
 
 
-def _extract_local_keywords(path: Path, text: str) -> list[str]:
-    """Derive topic keywords locally from filename stem and top markdown headings (never leaked in metadata report)."""
-    slug = _extract_topic_slug(path)
-    kws: list[str] = [slug]
-    for part in re.split(r"[-_.\s]+", slug):
-        if len(part) >= 3 and part not in ("rules", "rule", "project", "guide", "docs", "claude", "codex", "context"):
-            kws.append(part)
-    for ln in text.splitlines()[:80]:
-        s = ln.strip()
-        if s.startswith("# "):
-            title = re.sub(r"[`*_#()\[\]]+", " ", s[2:]).strip()
-            for tok in re.split(r"[\s/,|:;-]+", title):
-                low = tok.lower()
-                if len(low) >= 4 and low not in ("rules", "guide", "project", "context", "overview", "architecture", "system"):
-                    kws.append(low)
-                    if len(kws) >= 6:
-                        break
-    seen: set[str] = set()
-    uniq: list[str] = []
-    for k in kws:
-        if k and k not in seen:
-            seen.add(k)
-            uniq.append(k)
-    return uniq[:6]
+def _is_declared_always_on(text: str) -> bool:
+    head = "\n".join(text.splitlines()[:8])
+    return bool(ALWAYS_ON_DECLARATION_RE.search(head))
+
+
+def _extract_owner_triggers(text: str) -> tuple[list[str], bool]:
+    """Read owner's explicit `triggers:` line from the first 12 lines. NEVER auto-generates noisy keywords."""
+    for ln in text.splitlines()[:12]:
+        m = TRIGGERS_LINE_RE.match(ln.strip())
+        if m:
+            raw = m.group(1).strip().strip("[]").strip()
+            parts = [p.strip().strip('"\'`') for p in re.split(r"[,;|]+", raw) if p.strip().strip('"\'`')]
+            if parts:
+                return parts[:20], True
+    return [], False
+
+
+def _extract_red_line_blocks(text: str) -> list[str]:
+    return [m.group(1).strip() for m in RED_LINE_BLOCK_RE.finditer(text) if m.group(1).strip()]
 
 
 def build_proposals(
@@ -162,6 +171,8 @@ def build_proposals(
     oversized_always_on: list[dict[str, Any]],
     codex_dir: Path,
     claude_dir: Path,
+    exclude_rules: set[str] | None = None,
+    allow_unmarked_stub: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Generate per-file unified diff proposals strictly inside agent env dirs (`~/.claude/`, `~/.codex/`).
@@ -223,14 +234,15 @@ def build_proposals(
     # AND keeps 100% of owner rule bytes verbatim in `~/.claude/context-packs/`.
     packs_dir = claude_dir / "context-packs"
     routed_items: list[dict[str, Any]] = []
+    excluded_always_on_files: list[dict[str, Any]] = []
     router_rows: list[str] = []
     total_savable = 0
+    excl_set = {x.strip().lower() for x in (exclude_rules or set()) if x.strip()}
 
     for item in oversized_always_on:
         src_path = Path(item["path"])
         if _is_inside_any(src_path, repo_roots):
             continue
-        # Only auto-route files inside ~/.claude/rules/ or ~/.codex/rules/ (never move root CLAUDE.md itself)
         in_rules_dir = ("/rules/" in src_path.as_posix())
         if not in_rules_dir or item["path"] not in by_path:
             continue
@@ -239,7 +251,20 @@ def build_proposals(
         src_tokens = int(src_art["tokens"])
         src_sha = src_art["sha256"]
         slug = _extract_topic_slug(src_path)
-        keywords = _extract_local_keywords(src_path, src_text)
+
+        # SAFETY GUARD #1: Skip files declaring themselves always-on or explicitly excluded by owner
+        if src_path.name.lower() in excl_set or slug in excl_set or _is_declared_always_on(src_text):
+            excluded_always_on_files.append({
+                "path": str(src_path),
+                "tokens": src_tokens,
+                "reason": "owner_excluded_list" if (src_path.name.lower() in excl_set or slug in excl_set) else "self_declared_always_on_header",
+            })
+            continue
+
+        # SAFETY GUARD #2: Use owner's explicit `triggers:` line ONLY (never hallucinate noisy keywords!)
+        owner_triggers, has_owner_triggers = _extract_owner_triggers(src_text)
+        triggers_cell = ", ".join(owner_triggers) if has_owner_triggers else "<!-- OWNER_TODO: fill triggers -->"
+        red_lines = _extract_red_line_blocks(src_text)
         pack_path = packs_dir / src_path.name
 
         # Step 1 (SAFE ADDITIVE): Copy full file byte-for-byte verbatim into ~/.claude/context-packs/
@@ -254,35 +279,51 @@ def build_proposals(
             step_order=1,
         )
 
-        # Step 3 (GATED BY PRECONDITION + OWNER CONFIRM): Replace always-on file with 6-line topic pointer stub
+        # SAFETY GUARD #3: Preserve owner red-line blocks verbatim inside Step 3 stub;
+        # do NOT emit Step 3 stub until owner has placed red-line markers (unless --allow-unmarked-stub)
+        red_line_section = ""
+        if red_lines:
+            red_line_section = (
+                "\n## Red Lines (Always-On Verbatim Invariants)\n\n"
+                + "\n\n".join(f"<!-- fractalops:keep-in-stub:begin -->\n{blk}\n<!-- fractalops:keep-in-stub:end -->" for blk in red_lines)
+                + "\n"
+            )
         stub_text = (
             f"# {slug} (On-Demand Context Pack Pointer)\n\n"
             f"Full project rules ({src_tokens:,} tokens, 100% preserved verbatim) are stored off the always-on hot path at:\n"
             f"`~/.claude/context-packs/{src_path.name}`\n\n"
-            f"- **When to load:** ONLY when the current user task or target repo relates to `{slug}` (keywords: {', '.join(keywords)}).\n"
-            f"- **When NOT to load:** Do not read this pack during unrelated product sessions.\n"
+            f"- **Triggers:** {triggers_cell}\n"
+            f"- **When to load:** ONLY when the user task or target repo matches the triggers above.\n"
+            f"{red_line_section}"
         )
         stub_tokens = est_tokens(stub_text)
         saved_tokens = max(0, src_tokens - stub_tokens)
-        p_stub = _add(
-            src_path,
-            "ACTIVATE_ON_DEMAND_STUB",
-            f"Step 3/3: Replace always-on {src_path.name} with {stub_tokens}-token pointer stub (-{saved_tokens:,} tokens/turn; requires Step 1 copy verified).",
-            stub_text,
-            preserves_owner_rules=False,
-            requires_owner_deletion_confirm=True,
-            context_tokens_delta=-saved_tokens,
-            precondition_copy_path=str(pack_path),
-            precondition_copy_sha256=src_sha,
-            step_order=3,
-        )
+
+        p_stub = ""
+        step3_status = "READY_WITH_RED_LINES" if red_lines else ("READY_UNMARKED_OVERRIDE" if allow_unmarked_stub else "AWAITING_OWNER_RED_LINE_MARKERS")
+        if red_lines or allow_unmarked_stub:
+            p_stub = _add(
+                src_path,
+                "ACTIVATE_ON_DEMAND_STUB",
+                f"Step 3/3: Replace always-on {src_path.name} with {stub_tokens}-token stub keeping {len(red_lines)} red-line block(s) verbatim (-{saved_tokens:,} tokens/turn).",
+                stub_text,
+                preserves_owner_rules=False,
+                requires_owner_deletion_confirm=True,
+                context_tokens_delta=-saved_tokens,
+                precondition_copy_path=str(pack_path),
+                precondition_copy_sha256=src_sha,
+                step_order=3,
+            )
 
         total_savable += saved_tokens
-        router_rows.append(f"| `{slug}` | {', '.join(keywords)} | `~/.claude/context-packs/{src_path.name}` | ~{src_tokens:,} tok |")
+        router_rows.append(f"| `{slug}` | {triggers_cell} | `~/.claude/context-packs/{src_path.name}` | ~{src_tokens:,} tok |")
         routed_items.append({
             "source_path": str(src_path),
             "pack_path": str(pack_path),
             "topic_slug": slug,
+            "triggers_source": "owner_triggers_line" if has_owner_triggers else "missing_owner_triggers_please_fill",
+            "red_line_blocks_preserved": len(red_lines),
+            "step3_status": step3_status,
             "current_always_on_tokens": src_tokens,
             "stub_tokens": stub_tokens,
             "estimated_tokens_saved_per_turn": saved_tokens,
@@ -363,6 +404,8 @@ def build_proposals(
         ],
         "router_claude_proposal_id": router_claude_pid,
         "router_codex_proposal_id": router_codex_pid,
+        "excluded_always_on_files": excluded_always_on_files,
+        "red_line_marker_syntax": "Wrap critical invariants in <!-- fractalops:keep-in-stub:begin --> ... <!-- fractalops:keep-in-stub:end --> before Step 3.",
         "heavy_files_count": len(routed_items),
         "estimated_total_tokens_saved_per_turn": total_savable,
         "packs": routed_items,
@@ -512,9 +555,13 @@ def _load_staged(proposal_id: str, run_id: str, state_root: Path | None = None) 
     raise KeyError(f"Proposal ID not found in run {run_id}: {proposal_id}")
 
 
-def show_local_proposal(proposal_id: str, run_id: str, state_root: Path | None = None) -> dict[str, Any]:
+def show_local_proposal(proposal_id: str, run_id: str, state_root: Path | None = None, *, full_diff: bool = False, max_lines: int = 120) -> dict[str, Any]:
     prop = _load_staged(proposal_id, run_id, state_root)
     diff_path = Path(prop["diff_file"])
+    raw_diff = diff_path.read_text(encoding="utf-8") if diff_path.is_file() else ""
+    lines = raw_diff.splitlines()
+    truncated = (not full_diff) and (len(lines) > max_lines)
+    shown_diff = raw_diff if not truncated else ("\n".join(lines[:max_lines]) + f"\n... [truncated {len(lines) - max_lines} lines; pass --full-diff to view all]")
     return {
         "id": prop["id"],
         "run_id": run_id,
@@ -525,7 +572,10 @@ def show_local_proposal(proposal_id: str, run_id: str, state_root: Path | None =
         "preserves_owner_rules": prop["preserves_owner_rules"],
         "requires_owner_deletion_confirm": prop["requires_owner_deletion_confirm"],
         "precondition_copy_path": prop.get("precondition_copy_path", ""),
-        "unified_diff": diff_path.read_text(encoding="utf-8") if diff_path.is_file() else "",
+        "diff_total_lines": len(lines),
+        "diff_bytes": len(raw_diff.encode("utf-8")),
+        "truncated": truncated,
+        "unified_diff": shown_diff,
     }
 
 

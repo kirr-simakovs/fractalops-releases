@@ -50,7 +50,7 @@ from fops_env_proposals import (  # noqa: E402
     stage_proposals,
 )
 
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 
 FORBIDDEN_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"
@@ -384,7 +384,7 @@ def _audit_settings(art: dict[str, Any], home_dir: Path) -> tuple[list[dict[str,
             if isinstance(node, dict):
                 cmd = node.get("command")
                 if isinstance(cmd, str):
-                    for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:py|sh|js|ts|rb|zsh|bash)", cmd):
+                    for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:json|py|sh|js|ts|rb|zsh|bash)(?![A-Za-z0-9_])", cmd):
                         if PLACEHOLDER_RE.search(tok):
                             continue
                         cand = Path(tok.replace("~", str(home_dir))) if tok.startswith("~") else (
@@ -416,7 +416,7 @@ def _audit_settings(art: dict[str, Any], home_dir: Path) -> tuple[list[dict[str,
                 "why_one_line": "Codex approval_policy='never' disables confirmation guardrails.",
             })
         for idx, ln in enumerate(text.splitlines(), start=1):
-            for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:py|sh|js|ts|md)", ln):
+            for tok in re.findall(r"(?:~|\./|/)[A-Za-z0-9._/@ -]+\.(?:json|py|sh|js|ts|md)(?![A-Za-z0-9_])", ln):
                 if PLACEHOLDER_RE.search(tok):
                     continue
                 cand = Path(tok.replace("~", str(home_dir))) if tok.startswith("~") else Path(tok)
@@ -512,6 +512,8 @@ def audit_agent_environment(
     state_root: Path | None = None,
     save_proposals: bool = True,
     include_skill_inventory: bool = False,
+    exclude_rules: set[str] | None = None,
+    allow_unmarked_stub: bool = False,
 ) -> dict[str, Any]:
     eff_home = home_dir if home_dir is not None else Path.home()
     env = discover_agent_environment(claude_dir=claude_dir, codex_dir=codex_dir, repos=repos)
@@ -706,12 +708,13 @@ def audit_agent_environment(
         artifacts=artifacts, repo_roots=repo_roots, contradictions=contradictions,
         duplications=duplications, stale_refs=stale_refs, parity_gaps=parity_gaps,
         oversized_always_on=oversized_always_on, codex_dir=codex_dir, claude_dir=claude_dir,
+        exclude_rules=exclude_rules, allow_unmarked_stub=allow_unmarked_stub,
     )
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     p_dir = stage_proposals(proposals, run_id, state_root=state_root) if save_proposals else ""
 
     return {
-        "schema_version": "fractalops_agent_env_audit_v1.6.1",
+        "schema_version": "fractalops_agent_env_audit_v1.6.2",
         "version": VERSION,
         "offline_only": True,
         "privacy_guarantee": "PATHS_AND_FINDING_TYPES_ONLY_ZERO_RULE_CONTENT_EGRESS",
@@ -806,9 +809,29 @@ def run_self_test() -> int:
         (x_dir / "auth.json").write_text('{"token": "' + canary + '"}', encoding="utf-8")
         (x_dir / "skills" / ".system" / "vendor-builtin" / "SKILL.md").write_text("Run `./missing_vendor.py`.\n", encoding="utf-8")
 
-        heavy_body = "# Product Alpha Deep Context\n" + ("- Architecture invariant for Product Alpha billing pipeline and worker queues.\n" * 220)
+        # Self-declared always-on hard rules MUST be excluded from context_routing_plan
+        hard_rules_file = c_dir / "rules" / "00_hard_rules.md"
+        hard_rules_file.write_text("# Hard Rules (Always-On)\n" + ("- Universal invariant for all sessions.\n" * 320), encoding="utf-8")
+
+        # Heavy project rule WITH owner `triggers:` line + red-line marker block
+        red_line_rule = "RED LINE: Never drop prod tables or deploy manually outside CI."
+        heavy_body = (
+            "# Product Alpha Deep Context\n"
+            "triggers: alpha-billing, invoice-worker, alpha-api\n"
+            f"<!-- fractalops:keep-in-stub:begin -->\n- {red_line_rule}\n<!-- fractalops:keep-in-stub:end -->\n"
+            + ("- Architecture invariant for Product Alpha billing pipeline and worker queues.\n" * 220)
+        )
         heavy_file = c_dir / "rules" / "product_alpha.md"
         heavy_file.write_text(heavy_body, encoding="utf-8")
+
+        # Heavy project rule WITHOUT red-line markers -> Step 3 MUST stay gated (AWAITING_OWNER_RED_LINE_MARKERS)
+        unmarked_file = c_dir / "rules" / "product_gamma.md"
+        unmarked_file.write_text("# Product Gamma\n" + ("- Detailed gamma workflow reference note.\n" * 240), encoding="utf-8")
+
+        # Codex config.toml referencing an existing hooks.json MUST NOT truncate to .js
+        real_hooks = x_dir / "hooks.json"
+        real_hooks.write_text("{}\n", encoding="utf-8")
+        (x_dir / "config.toml").write_text(f'[hooks.state."{real_hooks}:pre"]\nenabled = true\n', encoding="utf-8")
         (c_dir / "CLAUDE.md").write_text(
             f"# Global Core\n- Never force push to main.\n- {canary} must not leak.\n- Relative `./unbound_example.py` stays quiet.\n",
             encoding="utf-8",
@@ -856,15 +879,25 @@ def run_self_test() -> int:
         assert not any(g["finding_type"] == "SKILL_PARITY_GAP" for g in rep["claude_codex_parity_gaps"])
 
         plan = rep["context_routing_plan"]
-        assert plan["enabled"] and plan["heavy_files_count"] == 1 and plan["estimated_total_tokens_saved_per_turn"] > 3000
-        p_stage, p_router, p_stub = plan["packs"][0]["stage_proposal_id"], plan["router_claude_proposal_id"], plan["packs"][0]["activate_stub_proposal_id"]
+        assert plan["enabled"] and plan["heavy_files_count"] == 2
+        assert any("00_hard_rules.md" in e["path"] for e in plan["excluded_always_on_files"])
+        alpha_pack = next(p for p in plan["packs"] if p["topic_slug"] == "product_alpha")
+        gamma_pack = next(p for p in plan["packs"] if p["topic_slug"] == "product_gamma")
+        assert alpha_pack["triggers_source"] == "owner_triggers_line" and alpha_pack["red_line_blocks_preserved"] == 1
+        assert gamma_pack["triggers_source"] == "missing_owner_triggers_please_fill" and gamma_pack["step3_status"] == "AWAITING_OWNER_RED_LINE_MARKERS" and gamma_pack["activate_stub_proposal_id"] == ""
+        assert not any("hooks.js" in s.get("missing_target_basename", "") for s in rep["stale_references"])
+
+        p_stage, p_router, p_stub = alpha_pack["stage_proposal_id"], plan["router_claude_proposal_id"], alpha_pack["activate_stub_proposal_id"]
+        preview = show_local_proposal(p_stage, rep["run_id"], state_root=s_root)
+        assert preview["truncated"] and "new_text" not in preview
         assert apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=True, state_root=s_root)["error"] == "PRECONDITION_VERBATIM_COPY_MISSING"
         assert apply_single_proposal(p_stage, rep["run_id"], yes=True, state_root=s_root)["ok"]
         assert (c_dir / "context-packs" / "product_alpha.md").read_text(encoding="utf-8") == heavy_body
         assert apply_single_proposal(p_router, rep["run_id"], yes=True, state_root=s_root)["ok"]
+        assert "alpha-billing" in (c_dir / "rules" / "00_project_topic_router.md").read_text(encoding="utf-8")
         assert not apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=False, state_root=s_root)["ok"]
         r3 = apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=True, state_root=s_root)
-        assert r3["ok"]
+        assert r3["ok"] and red_line_rule in heavy_file.read_text(encoding="utf-8")
 
         af = root / "after.json"
         af.write_text(json.dumps(snapshot_before_after_metrics(repo_dir=repo_a, claude_dir=c_dir, codex_dir=x_dir, repos=repos_spec, include_home=False, home_dir=fake_home, state_root=s_root)), encoding="utf-8")
@@ -913,7 +946,10 @@ def main() -> int:
     parser.add_argument("--products-file", default="")
     parser.add_argument("--repos", default="")
     parser.add_argument("--include-skill-inventory", action="store_true")
+    parser.add_argument("--exclude-rules", default="", help="Comma-separated rule filenames/slugs to keep always-on")
+    parser.add_argument("--allow-unmarked-stub", action="store_true", help="Allow generating Step 3 stubs even without keep-in-stub red-line markers")
     parser.add_argument("--show-proposal", default="")
+    parser.add_argument("--full-diff", action="store_true", help="Show full untruncated unified diff in --show-proposal")
     parser.add_argument("--apply", default="")
     parser.add_argument("--proposal-run", default="")
     parser.add_argument("--yes", action="store_true")
@@ -930,7 +966,7 @@ def main() -> int:
         print(json.dumps(compare_env_metrics(Path(args.compare_metrics[0]), Path(args.compare_metrics[1])), indent=2))
         return 0
     if args.show_proposal:
-        print(json.dumps(show_local_proposal(args.show_proposal, args.proposal_run), indent=2))
+        print(json.dumps(show_local_proposal(args.show_proposal, args.proposal_run, full_diff=args.full_diff), indent=2))
         return 0
     if args.apply:
         res = apply_single_proposal(args.apply, args.proposal_run, yes=args.yes, confirm_owner_rule_change=args.confirm_owner_rule_change)
@@ -952,7 +988,8 @@ def main() -> int:
         out.write_text(json.dumps(snap, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(snap, indent=2))
         return 0
-    print(json.dumps(audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos, include_skill_inventory=args.include_skill_inventory), indent=2))
+    excl = {x.strip() for x in args.exclude_rules.split(",") if x.strip()}
+    print(json.dumps(audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos, include_skill_inventory=args.include_skill_inventory, exclude_rules=excl, allow_unmarked_stub=args.allow_unmarked_stub), indent=2))
     return 0
 
 
