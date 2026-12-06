@@ -1,0 +1,13 @@
+---
+description: FractalOps Evolution v1.2.3 Prescriptive Fractional AI CTO rules for Cursor / Grok Build
+globs: ["**/*"]
+alwaysApply: false
+---
+
+# FractalOps Evolution (Cursor / Grok Build Adapter — v1.2.3)
+
+When the user asks to diagnose, optimize, or evolve their AI coding workflow:
+1. Run `FOPS_OFFLINE_ONLY=1 python3 core/scripts/fops_cto_diagnose.py --path .` (read-only, zero network egress).
+2. Output strictly 0-3 evidence-backed fixes (`evidence_path` + additive fix + rollback command). Never pad filler if 0 issues exist.
+3. Never delete or truncate owner `.cursorrules`, `CLAUDE.md`, or `AGENTS.md` (`INV-ZERO-LOSS-RULES`).
+4. Preview unified diffs and apply selectively only after explicit user confirmation (`Yes` / `Only 1, 2` / `Skip`).

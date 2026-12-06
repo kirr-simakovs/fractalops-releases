@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+title: "FractalOps Evolution: Cross-IDE Prescriptive Fractional AI CTO & Zero-Trust Agent Plugin"
+message: "If you use FractalOps Evolution in your engineering workflow or research, please cite this repository."
+type: software
+version: "1.2.3"
+date-released: "2026-12-06"
+url: "https://fractalops.ai/evolution"
+repository-code: "https://github.com/kirr-simakovs/plugin"
+license: MIT
+authors:
+  - family-names: "Simakovs"
+    given-names: "Kirr"
+    email: "ai-lab@monosnap.ai"
+    website: "https://www.linkedin.com/in/kirr-simakovs-364a69190/"

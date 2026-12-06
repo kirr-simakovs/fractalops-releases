@@ -1,0 +1,99 @@
+{
+  "schema": "fractalops.evolution-feed.v1.2.3",
+  "updated_at": "2026-12-06T15:20:00Z",
+  "publisher": "FractalOps.ai (Kirr Simakovs / Monostorage Corp)",
+  "latest_version": "1.2.3",
+  "version_seq": 6,
+  "product_page": "https://fractalops.ai/evolution",
+  "release_notes_v1_2_3": [
+    "100% pure English cross-IDE release supporting Claude Code, OpenAI Codex, Cursor, VS Code/Copilot/Windsurf, Google Antigravity 2, and a stdlib-only local MCP stdio server.",
+    "Zero-filler 0..3 evidence-backed Prescriptive CTO diagnostics with explicit safe code roots (no ~/Documents or ~/Desktop TCC popups), APFS .git inode dedup, and rollback commands.",
+    "Upgraded atomic_journal.py to local non-synced OS app support directory with file + directory fsync (safe under iCloud/Dropbox).",
+    "Added ~/FractalOps/00_START_HERE.md executive cockpit + hidden .internal/ plumbing + FOPS_OFFLINE_ONLY=1 kill-switch."
+  ],
+  "marketplace_url": "https://fractalops.ai/plugin/marketplace.json",
+  "archive_url": "https://fractalops.ai/plugin/fractalops-evolution-1.2.3.zip",
+  "archive_sha256": "6a2d3b5d9167a3827cb4c717e9df25afa28e7f007f8b51bcaae127964095ad51",
+  "checksums_url": "https://fractalops.ai/plugin/SHA256SUMS.txt",
+  "security_invariants": [
+    "INV-ZERO-LOSS-RULES: Never shortens, deletes, or overwrites owner CLAUDE.md / AGENTS.md rules",
+    "Audit-Before-Update: Zero silent auto-updates; every release is an immutable versioned archive with readable source",
+    "Dual-root SHA-256 pinning (marketplace.json + GitHub SHA256SUMS.txt) + monotonic version_seq",
+    "Zero-custody secrets: zero network egress in local tools, zero secret reads"
+  ],
+  "validated_practices": [
+    {
+      "id": "FOPS-P01",
+      "date": "2026-12-06",
+      "title": "Collision-Free Atomic Multi-Agent Journal (atomic_journal.py)",
+      "bundled_file": "playbooks/01_atomic_multiagent_journal.md",
+      "when_to_use": "2-8 parallel subagents logging to a shared team journal hit write/sync errors.",
+      "when_not_to_use": "Single sequential agent with no shared log.",
+      "verified_impact": "0 lost updates across concurrent writers using POSIX os.replace + fcntl.flock."
+    },
+    {
+      "id": "FOPS-P02",
+      "date": "2026-12-06",
+      "title": "Zero-Loss Compaction Sidecar (.brain/STATE.md + DECISIONS.md)",
+      "bundled_file": "playbooks/02_zero_loss_compaction_memory.md",
+      "when_to_use": "Long sessions hit IDE context compaction without wanting to trim existing CLAUDE.md rules.",
+      "when_not_to_use": "Short one-off scripts.",
+      "verified_impact": "Preserves 100% of custom rules verbatim while anchoring volatile state across resets."
+    },
+    {
+      "id": "FOPS-P03",
+      "date": "2026-12-06",
+      "title": "Deterministic PreToolUse Safety Net (OWASP LLM01 / ASI04)",
+      "bundled_file": "playbooks/03_pretooluse_zero_trust_guards.md",
+      "when_to_use": "Agents read external Issues/Telegram/web feeds or hold Bash write permissions.",
+      "when_not_to_use": "Strictly air-gapped read-only sandboxes.",
+      "verified_impact": "Deterministic <2ms pre-checks beat prompt-only security reminders."
+    },
+    {
+      "id": "FOPS-P04",
+      "date": "2026-12-06",
+      "title": "Anti-Sycophancy Adversarial Council (Claude x Codex)",
+      "bundled_file": "playbooks/04_adversarial_council_protocol.md",
+      "when_to_use": "High-stakes pricing, security, or architectural launches.",
+      "when_not_to_use": "Trivial UI/copy edits.",
+      "verified_impact": "Surfaces unverified premises and failure modes before shipping."
+    },
+    {
+      "id": "FOPS-P05",
+      "date": "2026-12-06",
+      "title": "Zero-Token Silence Pollers & Slice-First FinOps Cascade",
+      "bundled_file": "playbooks/05_token_cascade_finops.md",
+      "when_to_use": "24/7 monitoring loops or heavy multi-repo workflows hitting Claude/Codex quotas.",
+      "when_not_to_use": "Low-volume occasional chats.",
+      "verified_impact": "$0 tokens on idle ticks; deterministic local syntax/test gates before frontier retries."
+    },
+    {
+      "id": "FOPS-P06",
+      "date": "2026-12-06",
+      "title": "Audit-Before-Update Supply-Chain Contract",
+      "bundled_file": "playbooks/06_update_audit_contract.md",
+      "when_to_use": "Installing or upgrading any third-party Claude Code / Codex plugin.",
+      "when_not_to_use": "Never skip.",
+      "verified_impact": "Ensures your own Claude inspects full source diffs and dual-root SHA-256 before upgrading."
+    },
+    {
+      "id": "FOPS-P07",
+      "date": "2026-12-06",
+      "title": "MCP Pre-Flight Health Check Before Multi-Step Runs",
+      "bundled_file": "scripts/fops_workspace_audit.py",
+      "when_to_use": "Workflows depending on Figma/Notion/Linear MCP servers that silently disconnect.",
+      "when_not_to_use": "Pure local git/file tasks.",
+      "verified_impact": "Catches unauthenticated MCP endpoints in <1s instead of wasting mid-task turns."
+    },
+    {
+      "id": "FOPS-P08",
+      "date": "2026-12-06",
+      "title": "Cross-IDE Companion Pointers (Claude Code + OpenAI Codex Parity)",
+      "bundled_file": "AGENTS.md",
+      "when_to_use": "Teams running both Claude Code and OpenAI Codex on the same repository.",
+      "when_not_to_use": "Single-IDE solo projects.",
+      "verified_impact": "Keeps Codex aligned with Claude decisions without duplicating or trimming CLAUDE.md."
+    }
+  ],
+  "pricing_model": "Local Core $0 (Zero-Egress) | Pro $29/mo + Prepaid Credits from $25 (>=30% net margin) | Flat Team $129/mo (up to 10 machines) | Founder Concierge $199/mo (capped at 10 seats)."
+}

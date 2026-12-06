@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "fractalops-evolution-local": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "/path/to/plugin/mcp-server/fractalops_mcp_server.py"
+      ],
+      "env": {
+        "FOPS_OFFLINE_ONLY": "1"
+      }
+    }
+  }
+}

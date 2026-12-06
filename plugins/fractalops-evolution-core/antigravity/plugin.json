@@ -1,0 +1,26 @@
+{
+  "name": "fractalops-evolution",
+  "version": "1.2.3",
+  "description": "Google Antigravity 2 native plugin for FractalOps Evolution \u2014 Prescriptive Fractional AI CTO diagnostics, Zero-Loss Rules, and Before/After Team Efficiency Scorecards.",
+  "author": "Kirr Simakovs <ai-lab@monosnap.ai>",
+  "homepage": "https://fractalops.ai/evolution",
+  "license": "MIT",
+  "skills": [
+    "skills/fractalops-evolution/SKILL.md"
+  ],
+  "rules": [
+    "rules/AGENTS.md"
+  ],
+  "mcpServers": {
+    "fractalops-evolution-local": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "mcp-server/fractalops_mcp_server.py"
+      ],
+      "env": {
+        "FOPS_OFFLINE_ONLY": "1"
+      }
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "name": "fractalops-evolution",
+  "displayName": "FractalOps Evolution \u2014 Prescriptive Fractional AI CTO",
+  "description": "Zero-egress Prescriptive Fractional AI CTO diagnostics, Context Tax & symlink parity audits, atomic multi-agent journals, and Before/After efficiency scorecards for VS Code, GitHub Copilot, Cursor, and Windsurf.",
+  "version": "1.3.2",
+  "publisher": "fractalops",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kirr-simakovs/plugin"
+  },
+  "homepage": "https://fractalops.ai/evolution",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "AI",
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "copilot",
+    "cursor",
+    "zero-trust",
+    "fractalops",
+    "mcp"
+  ],
+  "activationEvents": [
+    "onCommand:fractalops.advise",
+    "onCommand:fractalops.audit",
+    "onCommand:fractalops.scorecard"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "fractalops.advise",
+        "title": "FractalOps: Run Prescriptive CTO Diagnosis (0-3 Fixes)"
+      },
+      {
+        "command": "fractalops.audit",
+        "title": "FractalOps: Run Zero-Egress Security & Context Tax Audit"
+      },
+      {
+        "command": "fractalops.scorecard",
+        "title": "FractalOps: Capture Week-0 / Before-After Efficiency Scorecard"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,53 @@
+name: FractalOps Local Core Zero-Egress CI
+
+on:
+  push:
+    paths:
+      - 'plugins/fractalops-evolution-core/**'
+      - '.github/workflows/zero_egress_ci.yml'
+  pull_request:
+    paths:
+      - 'plugins/fractalops-evolution-core/**'
+      - '.github/workflows/zero_egress_ci.yml'
+
+permissions: {}
+
+jobs:
+  offline-self-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (SHA-pinned, zero credentials persisted)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run 8/8 Local Core self-tests inside --network none container
+        run: |
+          docker run --rm --network none             -e FOPS_OFFLINE_ONLY=1             -e PYTHONDONTWRITEBYTECODE=1             -v "${GITHUB_WORKSPACE}/plugins/fractalops-evolution-core:/work:ro"             -w /work             python:3.12-slim             sh -eu -c '
+              python3 -B -W error core/scripts/atomic_journal.py --self-test
+              python3 -B -W error core/scripts/fops_cto_diagnose.py --self-test
+              python3 -B -W error core/scripts/fops_efficiency_metrics.py --self-test
+              python3 -B -W error core/scripts/fops_workspace_audit.py --self-test
+              python3 -B -W error core/scripts/fops_delivery_audit.py --self-test
+              python3 -B -W error core/scripts/fops_egress_council.py --self-test
+              python3 -B -W error core/scripts/fops_feedback_loop.py --self-test
+              python3 -B -W error mcp-server/fractalops_mcp_server.py --self-test
+            '
+      - name: Static Zero-Secret & Canonical Attribution Gate
+        run: |
+          docker run --rm --network none             -v "${GITHUB_WORKSPACE}/plugins/fractalops-evolution-core:/work:ro"             -w /work             python:3.12-slim             python3 -B -W error -c '
+import pathlib, re, sys
+pat = re.compile(r"(?:sk_live_|rk_live_|whsec_|ghp_|github_pat_|AKIA[0-9A-Z]{16}|/Users/[A-Za-z0-9._-]+/|BEGIN\s+PRIVATE\s+KEY)")
+bad = []
+for p in pathlib.Path(".").rglob("*"):
+    if p.is_file():
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        m = pat.search(txt)
+        if m:
+            bad.append((str(p), m.group(0)))
+if bad:
+    print("DLP_FAIL:", bad)
+    sys.exit(1)
+print("ZERO_SECRET_GATE_PASS")
+'
