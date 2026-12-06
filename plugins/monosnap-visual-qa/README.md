@@ -1,4 +1,4 @@
-# Monosnap Visual QA & Zero-Trust Screenshot DLP (`v2.30.0`, Apache-2.0)
+# Monosnap Visual QA & Zero-Trust Screenshot DLP (`v2.30.1`, Apache-2.0)
 
 > **Native Claude Code Marketplace Install (`$0` Forever, Python 3.9+ Stdlib Only, Zero Network Egress):**
 > ```text

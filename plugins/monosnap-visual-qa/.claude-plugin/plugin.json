@@ -1,6 +1,6 @@
 {
   "name": "monosnap-visual-qa",
-  "version": "2.30.0",
+  "version": "2.30.1",
   "description": "Zero-egress Monosnap Visual QA & Screenshot DLP: strip PNG EXIF/tEXt leaks, catch exposed secrets/local paths before upload, and emit token-optimized Visual Bug Context Packs.",
   "author": {
     "name": "Kirr Simakovs",

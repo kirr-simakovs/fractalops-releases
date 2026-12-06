@@ -3,7 +3,7 @@
   "name": "io.github.kirr-simakovs/monosnap-visual-qa",
   "title": "Monosnap Visual QA & Zero-Trust Screenshot DLP (MCP)",
   "description": "Zero-egress Python 3.9+ stdlib MCP server from Monosnap.ai: strips PNG EXIF/tEXt metadata leaks, detects exposed secrets/local paths, and builds token-optimized Visual Bug Context Packs.",
-  "version": "2.30.0",
+  "version": "2.30.1",
   "license": "Apache-2.0",
   "homepage": "https://monosnap.ai/?ref=mcp_registry",
   "repository": {

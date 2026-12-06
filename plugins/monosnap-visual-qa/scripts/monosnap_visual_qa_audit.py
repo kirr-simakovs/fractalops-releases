@@ -23,9 +23,11 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-VERSION = "2.30.0"
+VERSION = "2.30.1"
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
-STRIP_CHUNKS = {b"tEXt", b"zTXt", b"iTXt", b"eXIf"}
+# Strict allowlist of critical/safe display chunks (drops eXIf, tEXt, zTXt, iTXt, tIME, pHYs, iCCP & private chunks)
+SAFE_PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"sRGB"}
+MAX_PNG_BYTES = 25 * 1024 * 1024  # 25 MB DoS cap
 TEXT_EXTS = {".svg", ".html", ".htm", ".css", ".json", ".md", ".txt", ".log", ".xml"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
 
@@ -45,27 +47,41 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def inspect_png(path: Path) -> dict[str, Any]:
+    if path.stat().st_size > MAX_PNG_BYTES:
+        return {"valid_png": False, "error": "file_exceeds_25mb_cap", "safe_to_upload": False}
     raw = path.read_bytes()
     if not raw.startswith(PNG_SIG) or len(raw) < 33:
-        return {"valid_png": False, "error": "invalid_png_signature"}
+        return {"valid_png": False, "error": "invalid_png_signature", "safe_to_upload": False}
     width = 0
     height = 0
     pos = 8
     meta_chunks: list[dict[str, Any]] = []
     secret_hits: list[str] = []
+    seen_iend = False
     while pos + 12 <= len(raw):
         length = struct.unpack(">I", raw[pos:pos + 4])[0]
+        if length > len(raw) - pos - 12:
+            return {"valid_png": False, "error": "truncated_or_oversized_chunk_length", "safe_to_upload": False}
         ctype = raw[pos + 4:pos + 8]
         data = raw[pos + 8:pos + 8 + length]
+        stored_crc = struct.unpack(">I", raw[pos + 8 + length:pos + 12 + length])[0]
+        calc_crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        if stored_crc != calc_crc:
+            return {"valid_png": False, "error": "png_chunk_crc_mismatch", "safe_to_upload": False}
         pos += 12 + length
         if ctype == b"IHDR" and len(data) >= 8:
             width, height = struct.unpack(">II", data[:8])
-        elif ctype in STRIP_CHUNKS:
+        elif ctype == b"IEND":
+            seen_iend = True
+            break
+        elif ctype not in SAFE_PNG_CHUNKS:
             txt = data.decode("latin1", errors="ignore")
             meta_chunks.append({"chunk": ctype.decode("ascii", errors="ignore"), "bytes": len(data)})
             for label, pat in SECRET_PATTERNS:
                 if pat.search(txt) and label not in secret_hits:
                     secret_hits.append(label)
+    if not seen_iend:
+        return {"valid_png": False, "error": "missing_iend_chunk", "safe_to_upload": False}
     size_kb = round(len(raw) / 1024.0, 1)
     aspect = round(width / height, 3) if height else 0.0
     warnings = []
@@ -94,21 +110,35 @@ def inspect_png(path: Path) -> dict[str, Any]:
 def strip_png_metadata(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         return {"ok": False, "error": "refusing_symlink_or_missing_file"}
+    if path.stat().st_size > MAX_PNG_BYTES:
+        return {"ok": False, "error": "file_exceeds_25mb_cap"}
     raw = path.read_bytes()
     if not raw.startswith(PNG_SIG):
         return {"ok": False, "error": "not_a_png"}
     pos = 8
     out = bytearray(PNG_SIG)
     removed = 0
+    seen_iend = False
     while pos + 12 <= len(raw):
         length = struct.unpack(">I", raw[pos:pos + 4])[0]
+        if length > len(raw) - pos - 12:
+            return {"ok": False, "error": "truncated_or_oversized_chunk_length"}
         ctype = raw[pos + 4:pos + 8]
+        data = raw[pos + 8:pos + 8 + length]
+        stored_crc = struct.unpack(">I", raw[pos + 8 + length:pos + 12 + length])[0]
+        if stored_crc != (zlib.crc32(ctype + data) & 0xFFFFFFFF):
+            return {"ok": False, "error": "png_chunk_crc_mismatch"}
         chunk_end = pos + 12 + length
-        if ctype in STRIP_CHUNKS:
-            removed += 1
-        else:
+        if ctype in SAFE_PNG_CHUNKS:
             out.extend(raw[pos:chunk_end])
+        else:
+            removed += 1
         pos = chunk_end
+        if ctype == b"IEND":
+            seen_iend = True
+            break
+    if not seen_iend:
+        return {"ok": False, "error": "missing_iend_chunk"}
     if removed == 0:
         return {"ok": True, "path": str(path), "chunks_removed": 0, "bytes_saved": 0, "sha256": _sha256_bytes(raw)}
     fd, tmp_name = tempfile.mkstemp(prefix=".ms_vqa_", dir=str(path.parent))
@@ -240,10 +270,16 @@ def run_self_test() -> int:
 
         pack = build_ai_bug_pack(dirty_png, title="Retina QA Check")
         assert pack["ok"] and pack["all_safe_to_upload"] and "1920x1080" in pack["markdown_bug_pack"]
+        # Fuzz edge: malformed/truncated chunk length MUST fail closed
+        bad_png = root / "malformed.png"
+        bad_png.write_bytes(PNG_SIG + struct.pack(">I", 9999999) + b"IHDR" + b"\x00" * 24)
+        bad_res = inspect_png(bad_png)
+        assert not bad_res["valid_png"] and bad_res["error"] == "truncated_or_oversized_chunk_length"
         print(json.dumps({
             "self_test": "PASS",
             "version": VERSION,
             "offline_only": True,
+            "strict_chunk_allowlist_crc_and_fuzz_verified": True,
             "png_metadata_scrub_verified": True,
             "secret_dlp_verified": True,
             "bug_pack_verified": True,
