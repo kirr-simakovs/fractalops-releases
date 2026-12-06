@@ -28,12 +28,13 @@ if str(SIBLING_SCRIPTS) not in sys.path:
 
 from fops_cto_diagnose import diagnose  # noqa: E402
 from fops_delivery_audit import build_delivery_report  # noqa: E402
+from fops_done_gate import audit_products_portfolio, build_daily_stuck_digest, default_ledger_path  # noqa: E402
 from fops_efficiency_metrics import build_scorecard  # noqa: E402
 from fops_egress_council import load_git_staged_diff, run_council_cli  # noqa: E402
 from fops_feedback_loop import build_evolution_digest  # noqa: E402
 from fops_workspace_audit import audit_workspace  # noqa: E402
 
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 
 TOOLS = [
     {
@@ -96,6 +97,18 @@ TOOLS = [
         "description": "Read-only local zero-PII Data-Driven Evolution hypothesis digest aggregated from A2A CustDev & delivery friction signals.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "fops_done_gate",
+        "description": "Zero-egress Multi-Product Deploy Drift (per-product main SHA, docs-only diff filter, Fly image tag parser) & Task Delivery Ledger Done Gate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "products_file": {"type": "string", "default": ""},
+                "ledger_file": {"type": "string", "default": ""},
+                "daily_stuck": {"type": "boolean", "default": False},
+            },
+        },
+    },
 ]
 
 
@@ -140,6 +153,16 @@ def handle_request(req: dict) -> dict | None:
             res = run_council_cli(raw, allow_egress=False)
         elif name == "fops_feedback_digest":
             res = build_evolution_digest()
+        elif name == "fops_done_gate":
+            p_file = Path(str(args.get("products_file") or "")).expanduser() if args.get("products_file") else (Path.home() / "FractalOps" / "products.json")
+            l_file = Path(str(args.get("ledger_file") or "")).expanduser() if args.get("ledger_file") else default_ledger_path()
+            p_rep = None
+            if p_file.is_file():
+                p_rep = audit_products_portfolio(json.loads(p_file.read_text(encoding="utf-8")))
+            if bool(args.get("daily_stuck", False)):
+                res = build_daily_stuck_digest(l_file, portfolio_report=p_rep)
+            else:
+                res = p_rep or build_daily_stuck_digest(l_file, portfolio_report=None)
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {name}"}}
         return {
@@ -161,7 +184,7 @@ def run_self_test() -> int:
         "params": {"name": "fops_egress_preview", "arguments": {"text": f"token={synth_tok}"}},
     })
     assert r_init and r_init["result"]["serverInfo"]["version"] == VERSION
-    assert r_list and len(r_list["result"]["tools"]) == 6
+    assert r_list and len(r_list["result"]["tools"]) == 7
     assert r_prev and synth_tok not in r_prev["result"]["content"][0]["text"]
     print(json.dumps({
         "self_test": "PASS",

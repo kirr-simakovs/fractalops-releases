@@ -1,0 +1,26 @@
+{
+  "products": [
+    {
+      "id": "product-api",
+      "repo_path": "~/repos/product-api",
+      "gh_repo": "owner/product-api",
+      "branch": "main",
+      "fetch_origin": true,
+      "endpoints": {
+        "api_health": "https://api.example.com/health",
+        "web_login": "https://app.example.com/login"
+      },
+      "fly_apps": [
+        {
+          "app": "product-api-prod",
+          "groups": ["web", "worker"],
+          "image_sha_regex": "ci-([0-9a-f]{7,40})",
+          "exclude_machines": ["redis-custom"],
+          "exclude_image_patterns": ["redis", "postgres", "custom/"]
+        }
+      ],
+      "non_deploy_paths": ["*.md", "docs/**", ".github/**", "README*", "LICENSE*"],
+      "deploy_workflow": "deploy"
+    }
+  ]
+}
