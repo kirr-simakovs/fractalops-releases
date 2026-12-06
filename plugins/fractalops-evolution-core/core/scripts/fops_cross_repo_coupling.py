@@ -31,7 +31,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 
 SKIP_DIRS = {
     ".git", ".claude", ".cursor", ".codex", ".worktrees", "worktrees",
@@ -116,14 +116,158 @@ def _git_ls_tree_paths(repo_path: Path, ref: str, prefix: str = "") -> list[str]
     return []
 
 
-def _git_last_commit_ts(repo_path: Path, rel_path: str) -> int:
-    rc, out = _run_ro(["git", "log", "-1", "--format=%ct", "--", rel_path], cwd=repo_path, timeout=6)
+def _git_ls_tree_entries(repo_path: Path, ref: str) -> list[dict[str, Any]]:
+    """Read (path, oid, size) directly from Git object tree at `ref` — zero working-tree reads or checkouts."""
+    if not SAFE_GIT_REF_RE.match(ref):
+        return []
+    try:
+        p = subprocess.run(
+            ["git", "ls-tree", "-r", "-l", "-z", ref],
+            cwd=str(repo_path),
+            capture_output=True,
+            timeout=15,
+            check=False,
+            shell=False,
+        )
+        if p.returncode != 0 or not p.stdout:
+            return []
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+    entries: list[dict[str, Any]] = []
+    for raw in p.stdout.split(b"\x00"):
+        if not raw or b"\t" not in raw:
+            continue
+        meta_b, path_b = raw.split(b"\t", 1)
+        meta_parts = meta_b.decode("ascii", errors="ignore").split()
+        if len(meta_parts) < 4 or meta_parts[1] != "blob":
+            continue
+        rel = path_b.decode("utf-8", errors="ignore")
+        padded = "/" + rel
+        if any(seg in padded for seg in SKIP_PATH_SEGMENTS):
+            continue
+        oid = meta_parts[2]
+        size = int(meta_parts[3]) if meta_parts[3].isdigit() else 0
+        entries.append({"rel_path": rel, "oid": oid, "bytes": size})
+    return entries
+
+
+def _git_cat_blobs_batch(repo_path: Path, oids: list[str]) -> dict[str, bytes]:
+    """Read many Git blobs in ONE fast read-only `git cat-file --batch` call (zero working-tree access)."""
+    uniq = sorted({o for o in oids if re.match(r"^[0-9a-f]{40}$", o)})
+    if not uniq:
+        return {}
+    try:
+        p = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            cwd=str(repo_path),
+            input=("\n".join(uniq) + "\n").encode("ascii"),
+            capture_output=True,
+            timeout=30,
+            check=False,
+            shell=False,
+        )
+        if p.returncode != 0:
+            return {}
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+
+    buf = p.stdout
+    pos = 0
+    total = len(buf)
+    out: dict[str, bytes] = {}
+    while pos < total:
+        nl = buf.find(b"\n", pos)
+        if nl < 0:
+            break
+        header = buf[pos:nl].decode("ascii", errors="ignore").strip()
+        pos = nl + 1
+        parts = header.split()
+        if len(parts) >= 3 and parts[1] == "blob" and parts[2].isdigit():
+            oid = parts[0]
+            sz = int(parts[2])
+            out[oid] = buf[pos : pos + sz]
+            pos += sz + 1  # trailing LF after blob
+        else:
+            # e.g. "<oid> missing"
+            continue
+    return out
+
+
+def _resolve_audit_ref(
+    repo_path: Path,
+    branch: str = "main",
+    requested_ref: str = "",
+    live_sha: str = "",
+    allow_fetch: bool = False,
+) -> dict[str, Any]:
+    """Resolve authoritative commit ref (`origin/<branch>` or `live` or `<ref>`) + inspect working-tree skew."""
+    fetched = False
+    offline = os.environ.get("FOPS_OFFLINE_ONLY", "1").strip() == "1"
+    if allow_fetch and not offline and SAFE_GIT_REF_RE.match(branch):
+        rc_f, _ = _run_ro(["git", "fetch", "--quiet", "origin", branch], cwd=repo_path, timeout=20)
+        fetched = rc_f == 0
+
+    candidates: list[str] = []
+    req = requested_ref.strip()
+    if req.lower() == "live":
+        if live_sha and SAFE_GIT_REF_RE.match(live_sha):
+            candidates.append(live_sha)
+    elif req and SAFE_GIT_REF_RE.match(req):
+        candidates.append(req)
+
+    # Default authoritative ref precedence matches fops_done_gate: origin/<branch> -> <branch> -> HEAD
+    candidates.extend([f"origin/{branch}", branch, "HEAD"])
+
+    ref_used = ""
+    sha_used = ""
+    for cand in candidates:
+        rc, out = _run_ro(["git", "rev-parse", "--verify", f"{cand}^{{commit}}"], cwd=repo_path, timeout=8)
+        s = out.strip()
+        if rc == 0 and re.match(r"^[0-9a-f]{7,40}$", s, re.I):
+            ref_used = f"live:{s[:12]}" if (req.lower() == "live" and cand == live_sha) else cand
+            sha_used = s
+            break
+
+    # Check working-tree state strictly for transparent warning (NEVER read files from working tree!)
+    rc_h, out_h = _run_ro(["git", "rev-parse", "--verify", "HEAD"], cwd=repo_path, timeout=6)
+    wt_sha = out_h.strip() if rc_h == 0 else ""
+    rc_b, out_b = _run_ro(["git", "symbolic-ref", "--short", "HEAD"], cwd=repo_path, timeout=6)
+    wt_branch = out_b.strip() if rc_b == 0 else "DETACHED_HEAD"
+    behind = 0
+    if wt_sha and sha_used and wt_sha != sha_used:
+        rc_c, out_c = _run_ro(["git", "rev-list", "--count", f"{wt_sha}..{sha_used}"], cwd=repo_path, timeout=8)
+        if rc_c == 0 and out_c.strip().isdigit():
+            behind = int(out_c.strip())
+
+    warning = ""
+    if wt_sha and sha_used and wt_sha != sha_used:
+        warning = (
+            f"working tree ({wt_branch} @ {wt_sha[:12]}) differs from audited ref {ref_used} ({sha_used[:12]})"
+            + (f" — {behind} commit(s) behind" if behind > 0 else "")
+            + "; audited cleanly from Git object tree without touching working tree"
+        )
+    elif wt_branch == "DETACHED_HEAD" and sha_used:
+        warning = f"working tree is in DETACHED_HEAD ({wt_sha[:12]}); audited cleanly from Git object tree {ref_used}"
+
+    return {
+        "ok": bool(sha_used),
+        "ref_used": ref_used,
+        "sha_used": sha_used,
+        "fetched_origin": fetched,
+        "worktree_branch": wt_branch,
+        "worktree_head_sha": wt_sha[:12],
+        "worktree_behind_commits": behind,
+        "worktree_warning": warning,
+    }
+
+
+def _git_last_commit_ts(repo_path: Path, rel_path: str, ref: str = "HEAD") -> int:
+    target_ref = ref if (ref and SAFE_GIT_REF_RE.match(ref)) else "HEAD"
+    rc, out = _run_ro(["git", "log", "-1", "--format=%ct", target_ref, "--", rel_path], cwd=repo_path, timeout=6)
     if rc == 0 and out.strip().isdigit():
         return int(out.strip())
-    try:
-        return int((repo_path / rel_path).stat().st_mtime)
-    except OSError:
-        return 0
+    return 0
 
 
 def _git_changed_files(repo_path: Path, base_ref: str = "HEAD~1") -> list[str]:
@@ -215,7 +359,16 @@ def _jaccard_tokens(a: set[str], b: set[str]) -> float:
     return inter / union if union else 0.0
 
 
-def scan_repo_artifacts(repo_id: str, repo_path: Path, need_heuristics: bool = True) -> dict[str, Any]:
+def scan_repo_artifacts(
+    repo_id: str,
+    repo_path: Path,
+    *,
+    need_heuristics: bool = True,
+    branch: str = "main",
+    requested_ref: str = "",
+    live_sha: str = "",
+    allow_fetch: bool = False,
+) -> dict[str, Any]:
     migrations: dict[str, dict[str, Any]] = {}
     schemas: dict[str, dict[str, Any]] = {}
     all_files_map: dict[str, dict[str, Any]] = {}
@@ -225,93 +378,123 @@ def scan_repo_artifacts(repo_id: str, repo_path: Path, need_heuristics: bool = T
     if not repo_path.is_dir():
         return {
             "id": repo_id, "ok": False, "error": f"repo_not_found:{repo_path}",
-            "scan_method": "missing", "migrations": {}, "schemas": {},
+            "scan_method": "missing", "ref_info": {"ok": False}, "migrations": {}, "schemas": {},
             "all_files": {}, "code_files": [], "skipped_too_large": [],
         }
 
-    rel_paths, scan_method = _list_repo_files(repo_path)
-    for rel in rel_paths:
-        fpath = repo_path / rel
-        if not fpath.is_file() or fpath.is_symlink():
-            continue
-        try:
-            st = fpath.stat()
-        except OSError:
-            continue
-        if st.st_size == 0:
-            continue
+    ref_info = _resolve_audit_ref(
+        repo_path, branch=branch, requested_ref=requested_ref, live_sha=live_sha, allow_fetch=allow_fetch
+    )
+    if not ref_info.get("ok"):
+        return {
+            "id": repo_id, "ok": False, "error": f"git_ref_unresolved:{branch}",
+            "scan_method": "git_error", "ref_info": ref_info, "migrations": {}, "schemas": {},
+            "all_files": {}, "code_files": [], "skipped_too_large": [],
+        }
 
-        ext = fpath.suffix.lower()
-        fname = fpath.name
+    audit_sha = ref_info["sha_used"]
+    tree_entries = _git_ls_tree_entries(repo_path, audit_sha)
+
+    # First pass: index ALL blobs by Git OID (fast, zero disk read) & collect OIDs we must fetch for hashing/schema/migration/heuristic inspection
+    oids_to_read: list[str] = []
+    schema_or_mig_entries: list[tuple[dict[str, Any], bool]] = []
+    heuristic_entries: list[dict[str, Any]] = []
+
+    for ent in tree_entries:
+        rel = ent["rel_path"]
+        sz = ent["bytes"]
+        oid = ent["oid"]
+        if sz == 0:
+            continue
+        fname = rel.rsplit("/", 1)[-1]
+        ext = Path(fname).suffix.lower()
         is_schema = _is_schema_file(rel)
         is_mig = _is_migration_file(rel)
 
-        # Tiered size caps: NEVER silently drop schemas (350KB-8MB) or declared mirror files (up to 4MB)!
         if is_schema or is_mig:
-            if st.st_size > MAX_SCHEMA_OR_MIGRATION_BYTES:
+            if sz > MAX_SCHEMA_OR_MIGRATION_BYTES:
                 skipped_too_large.append({
                     "repo": repo_id, "path": rel, "kind": "schema" if is_schema else "migration",
-                    "bytes": st.st_size, "limit_bytes": MAX_SCHEMA_OR_MIGRATION_BYTES,
+                    "bytes": sz, "limit_bytes": MAX_SCHEMA_OR_MIGRATION_BYTES,
                 })
                 continue
-            raw_bytes = fpath.read_bytes()
-            sha = hashlib.sha256(raw_bytes).hexdigest()
-            all_files_map[rel] = {"rel_path": rel, "sha256": sha, "bytes": len(raw_bytes)}
-            text = raw_bytes.decode("utf-8", errors="ignore")
-            norm = _normalize_text(text)
-            norm_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else sha
-            if is_schema:
-                schemas[fname.lower()] = {
-                    "rel_path": rel, "sha256": sha, "norm_sha256": norm_sha, "bytes": len(raw_bytes),
-                }
-            else:
-                parts = rel.split("/")
-                m_key = f"{parts[-2]}/{parts[-1]}" if len(parts) >= 2 and fname == "migration.sql" else fname
-                migrations[m_key] = {
-                    "rel_path": rel, "sha256": sha, "norm_sha256": norm_sha, "bytes": len(raw_bytes),
-                }
+            all_files_map[rel] = {"rel_path": rel, "oid": oid, "bytes": sz}
+            schema_or_mig_entries.append((ent, is_schema))
+            oids_to_read.append(oid)
             continue
 
-        if st.st_size > MAX_MIRROR_BYTES:
+        if sz > MAX_MIRROR_BYTES:
             if ext in CODE_EXTS:
                 skipped_too_large.append({
                     "repo": repo_id, "path": rel, "kind": "code",
-                    "bytes": st.st_size, "limit_bytes": MAX_MIRROR_BYTES,
+                    "bytes": sz, "limit_bytes": MAX_MIRROR_BYTES,
                 })
             continue
 
-        raw_bytes = fpath.read_bytes()
-        sha = hashlib.sha256(raw_bytes).hexdigest()
-        all_files_map[rel] = {"rel_path": rel, "sha256": sha, "bytes": len(raw_bytes)}
+        # Store Git OID for instant zero-disk mirror comparison (identical Git blob OID == byte-for-byte identical!)
+        all_files_map[rel] = {"rel_path": rel, "oid": oid, "bytes": sz}
 
         if need_heuristics and ext in CODE_EXTS and not _is_test_file(rel):
-            if st.st_size > MAX_HEURISTIC_CODE_BYTES:
+            if sz > MAX_HEURISTIC_CODE_BYTES:
                 skipped_too_large.append({
                     "repo": repo_id, "path": rel, "kind": "heuristic_code",
-                    "bytes": st.st_size, "limit_bytes": MAX_HEURISTIC_CODE_BYTES,
+                    "bytes": sz, "limit_bytes": MAX_HEURISTIC_CODE_BYTES,
                 })
                 continue
-            text = raw_bytes.decode("utf-8", errors="ignore")
-            norm = _normalize_text(text)
-            norm_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else sha
-            lines_count = len(norm.splitlines())
-            tokens = set(TOKEN_RE.findall(norm))
-            if lines_count >= 10 and len(tokens) >= 15:
-                code_files.append({
-                    "repo": repo_id,
-                    "rel_path": rel,
-                    "basename": fname,
-                    "sha256": sha,
-                    "norm_sha256": norm_sha,
-                    "bytes": len(raw_bytes),
-                    "tokens": tokens,
-                })
+            heuristic_entries.append(ent)
+            oids_to_read.append(oid)
+
+    blobs = _git_cat_blobs_batch(repo_path, oids_to_read)
+
+    for ent, is_schema in schema_or_mig_entries:
+        rel = ent["rel_path"]
+        oid = ent["oid"]
+        raw_bytes = blobs.get(oid, b"")
+        sha = hashlib.sha256(raw_bytes).hexdigest()
+        all_files_map[rel]["sha256"] = sha
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        norm = _normalize_text(text)
+        norm_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else sha
+        fname = rel.rsplit("/", 1)[-1]
+        if is_schema:
+            schemas[fname.lower()] = {
+                "rel_path": rel, "oid": oid, "sha256": sha, "norm_sha256": norm_sha, "bytes": len(raw_bytes),
+            }
+        else:
+            parts = rel.split("/")
+            m_key = f"{parts[-2]}/{parts[-1]}" if len(parts) >= 2 and fname == "migration.sql" else fname
+            migrations[m_key] = {
+                "rel_path": rel, "oid": oid, "sha256": sha, "norm_sha256": norm_sha, "bytes": len(raw_bytes),
+            }
+
+    for ent in heuristic_entries:
+        rel = ent["rel_path"]
+        oid = ent["oid"]
+        raw_bytes = blobs.get(oid, b"")
+        sha = hashlib.sha256(raw_bytes).hexdigest()
+        all_files_map[rel]["sha256"] = sha
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        norm = _normalize_text(text)
+        norm_sha = hashlib.sha256(norm.encode("utf-8")).hexdigest() if norm else sha
+        lines_count = len(norm.splitlines())
+        tokens = set(TOKEN_RE.findall(norm))
+        if lines_count >= 10 and len(tokens) >= 15:
+            code_files.append({
+                "repo": repo_id,
+                "rel_path": rel,
+                "basename": rel.rsplit("/", 1)[-1],
+                "sha256": sha,
+                "norm_sha256": norm_sha,
+                "bytes": len(raw_bytes),
+                "tokens": tokens,
+            })
 
     return {
         "id": repo_id,
         "repo_path": str(repo_path),
         "ok": True,
-        "scan_method": scan_method,
+        "scan_method": "git_object_tree",
+        "ref_info": ref_info,
         "migrations": migrations,
         "schemas": schemas,
         "all_files": all_files_map,
@@ -400,6 +583,43 @@ def compute_deploy_order(
     }
 
 
+def _resolve_mirror_side(
+    repo_id: str,
+    raw_ref: str,
+    scanned: dict[str, dict[str, Any]],
+    repo_paths: dict[str, Path],
+    live_shas: dict[str, str],
+) -> tuple[str, str, dict[str, dict[str, Any]]]:
+    """Return (resolved_sha, ref_note, rel_path -> {oid, bytes}) strictly from Git object tree (zero working-tree reads)."""
+    sc = scanned[repo_id]
+    default_sha = str((sc.get("ref_info") or {}).get("sha_used") or "")
+    default_ref_label = str((sc.get("ref_info") or {}).get("ref_used") or "HEAD")
+
+    req = raw_ref.strip()
+    target_sha = default_sha
+    ref_note = f"{default_ref_label}@{default_sha[:12]}" if default_sha else default_ref_label
+
+    if req.lower() == "live":
+        if live_shas.get(repo_id):
+            rc, out = _run_ro(["git", "rev-parse", "--verify", f"{live_shas[repo_id]}^{{commit}}"], cwd=repo_paths[repo_id], timeout=8)
+            if rc == 0 and out.strip():
+                target_sha = out.strip()
+                ref_note = f"live@{target_sha[:12]}"
+        else:
+            ref_note = f"fallback_{default_ref_label}@{default_sha[:12]}_no_live_sha"
+    elif req and SAFE_GIT_REF_RE.match(req):
+        rc, out = _run_ro(["git", "rev-parse", "--verify", f"{req}^{{commit}}"], cwd=repo_paths[repo_id], timeout=8)
+        if rc == 0 and out.strip():
+            target_sha = out.strip()
+            ref_note = f"{req}@{target_sha[:12]}"
+
+    if target_sha == default_sha:
+        return target_sha, ref_note, sc["all_files"]
+
+    tree_map = {e["rel_path"]: e for e in _git_ls_tree_entries(repo_paths[repo_id], target_sha)}
+    return target_sha, ref_note, tree_map
+
+
 def _evaluate_declared_mirrors(
     mirrors_cfg: list[dict[str, Any]],
     scanned: dict[str, dict[str, Any]],
@@ -424,21 +644,9 @@ def _evaluate_declared_mirrors(
         if mode not in ("full", "subset"):
             mode = "full"
 
-        raw_from_ref = str(m.get("from_ref") or "").strip()
-        resolved_ref = ""
-        ref_note = "working_tree"
-        if raw_from_ref.lower() == "live":
-            if live_shas.get(src_id):
-                resolved_ref = live_shas[src_id]
-                ref_note = f"live:{resolved_ref[:12]}"
-            else:
-                ref_note = "fallback_working_tree_pass_live_shas_or_done_gate_json"
-        elif raw_from_ref and SAFE_GIT_REF_RE.match(raw_from_ref):
-            resolved_ref = raw_from_ref
-            ref_note = f"git_ref:{resolved_ref}"
+        src_sha_ref, src_note, src_tree = _resolve_mirror_side(src_id, str(m.get("from_ref") or ""), scanned, repo_paths, live_shas)
+        dst_sha_ref, dst_note, dst_tree = _resolve_mirror_side(dst_id, str(m.get("to_ref") or ""), scanned, repo_paths, live_shas)
 
-        src_files_wt = scanned[src_id]["all_files"]
-        dst_files = scanned[dst_id]["all_files"]
         raw_paths = m.get("paths") or []
         if not isinstance(raw_paths, list):
             continue
@@ -447,15 +655,6 @@ def _evaluate_declared_mirrors(
         m_synced = 0
         m_drifts = 0
         m_missing = 0
-
-        def _get_src_sha(rel_p: str) -> str | None:
-            if resolved_ref:
-                ok_g, raw_b = _git_show_bytes(repo_paths[src_id], resolved_ref, rel_p)
-                if ok_g:
-                    return hashlib.sha256(raw_b).hexdigest()
-                return None
-            info = src_files_wt.get(rel_p)
-            return info["sha256"] if info else None
 
         for entry in raw_paths:
             if isinstance(entry, dict):
@@ -470,83 +669,81 @@ def _evaluate_declared_mirrors(
                     continue
                 is_dir_pat = (
                     pat.endswith("/")
-                    or any(k.startswith(pat + "/") for k in dst_files)
-                    or any(k.startswith(pat + "/") for k in src_files_wt)
+                    or any(k.startswith(pat + "/") for k in dst_tree)
+                    or any(k.startswith(pat + "/") for k in src_tree)
                 )
                 if is_dir_pat:
                     pref = pat.rstrip("/") + "/"
-                    dst_matched = sorted(k for k in dst_files if k.startswith(pref))
+                    dst_matched = sorted(k for k in dst_tree if k.startswith(pref))
                     if mode == "subset":
                         pairs = [(k, k) for k in dst_matched]
                     else:
-                        if resolved_ref:
-                            src_matched = _git_ls_tree_paths(repo_paths[src_id], resolved_ref, pref)
-                        else:
-                            src_matched = sorted(k for k in src_files_wt if k.startswith(pref))
-                        all_union = sorted(set(src_matched) | set(dst_matched))
-                        pairs = [(k, k) for k in all_union]
+                        src_matched = sorted(k for k in src_tree if k.startswith(pref))
+                        pairs = [(k, k) for k in sorted(set(src_matched) | set(dst_matched))]
                 else:
-                    if mode == "subset" and pat not in dst_files:
-                        pairs = []
-                    else:
-                        pairs = [(pat, pat)]
+                    pairs = [] if (mode == "subset" and pat not in dst_tree) else [(pat, pat)]
 
             for sp, dp in pairs:
                 checked_pairs += 1
                 m_checked += 1
-                s_sha = _get_src_sha(sp)
-                d_info = dst_files.get(dp)
-                d_sha = d_info["sha256"] if d_info else None
+                s_info = src_tree.get(sp)
+                d_info = dst_tree.get(dp)
+                s_oid = s_info["oid"] if s_info else None
+                d_oid = d_info["oid"] if d_info else None
 
-                if s_sha and not d_sha:
+                if s_oid and not d_oid:
                     m_missing += 1
                     findings.append({
                         "severity": "HIGH",
                         "kind": "MIRROR_FILE_MISSING",
                         "mirror": name,
                         "mode": mode,
-                        "from_ref": ref_note,
+                        "from_ref": src_note,
+                        "to_ref": dst_note,
                         "from": f"{src_id}:{sp}",
                         "to": f"{dst_id}:{dp}",
-                        "action": f"Sync missing mirrored file {sp} from {src_id} ({ref_note}) to {dst_id}:{dp}.",
+                        "action": f"Sync missing mirrored file {sp} from {src_id} ({src_note}) to {dst_id}:{dp} ({dst_note}).",
                     })
-                elif d_sha and not s_sha:
+                elif d_oid and not s_oid:
                     findings.append({
                         "severity": "MEDIUM",
                         "kind": "MIRROR_ORPHAN_IN_TARGET" if mode == "subset" else "MIRROR_EXTRA_FILE_IN_TARGET",
                         "mirror": name,
                         "mode": mode,
-                        "from_ref": ref_note,
+                        "from_ref": src_note,
+                        "to_ref": dst_note,
                         "from": f"{src_id}:{sp}",
                         "to": f"{dst_id}:{dp}",
-                        "action": f"Target file {dst_id}:{dp} does not exist in {src_id} ({ref_note}); remove or verify.",
+                        "action": f"Target file {dst_id}:{dp} ({dst_note}) does not exist in {src_id} ({src_note}); remove or verify.",
                     })
-                elif s_sha and d_sha:
-                    if s_sha == d_sha:
+                elif s_oid and d_oid:
+                    # Git blob OID is cryptographic content hash (identical OID === byte-for-byte identical, zero disk I/O!)
+                    if s_oid == d_oid:
                         in_sync_count += 1
                         m_synced += 1
                     else:
                         m_drifts += 1
-                        ts_s = _git_last_commit_ts(repo_paths[src_id], sp)
-                        ts_d = _git_last_commit_ts(repo_paths[dst_id], dp)
-                        newer = src_id if (resolved_ref or ts_s >= ts_d) else dst_id
+                        ts_s = _git_last_commit_ts(repo_paths[src_id], sp, ref=src_sha_ref)
+                        ts_d = _git_last_commit_ts(repo_paths[dst_id], dp, ref=dst_sha_ref)
+                        newer = src_id if ts_s >= ts_d else dst_id
                         findings.append({
                             "severity": "HIGH",
                             "kind": "MIRROR_DRIFT",
                             "mirror": name,
                             "mode": mode,
-                            "from_ref": ref_note,
+                            "from_ref": src_note,
+                            "to_ref": dst_note,
                             "newer_repo": newer,
                             "files": [
-                                {"repo": src_id, "path": sp, "sha256": s_sha[:12], "ref": ref_note},
-                                {"repo": dst_id, "path": dp, "sha256": d_sha[:12], "ref": "working_tree"},
+                                {"repo": src_id, "path": sp, "blob_oid": s_oid[:12], "ref": src_note},
+                                {"repo": dst_id, "path": dp, "blob_oid": d_oid[:12], "ref": dst_note},
                             ],
-                            "action": f"Re-sync declared mirror '{name}' ({mode}, {ref_note}): {src_id}:{sp} != {dst_id}:{dp}.",
+                            "action": f"Re-sync declared mirror '{name}' ({mode}): {src_id}:{sp} ({src_note}) != {dst_id}:{dp} ({dst_note}).",
                         })
 
         mirror_meta.append({
             "name": name, "from": src_id, "to": dst_id, "mode": mode,
-            "from_ref": ref_note, "checked": m_checked, "in_sync": m_synced,
+            "from_ref": src_note, "to_ref": dst_note, "checked": m_checked, "in_sync": m_synced,
             "drifts": m_drifts, "missing": m_missing,
         })
 
@@ -575,6 +772,8 @@ def analyze_cross_repo_coupling(
     similarity_threshold: float = 0.72,
     scan_undeclared_clones: bool = False,
     live_shas: dict[str, str] | None = None,
+    allow_fetch: bool = False,
+    default_ref: str = "",
 ) -> dict[str, Any]:
     raw_products = products_cfg.get("products") if isinstance(products_cfg, dict) else []
     products = [p for p in raw_products if isinstance(p, dict)]
@@ -598,14 +797,23 @@ def analyze_cross_repo_coupling(
         pid = str(p.get("id") or p.get("name") or "").strip()
         if not pid:
             continue
-        rp = Path(str(p.get("repo_path") or ".")).expanduser().resolve()
-        repo_paths[pid] = rp
-        sc = scan_repo_artifacts(pid, rp, need_heuristics=run_heuristics)
-        scanned[pid] = sc
-        all_skipped_large.extend(sc.get("skipped_too_large") or [])
-
         if p.get("live_sha") and pid not in effective_live_shas:
             effective_live_shas[pid] = str(p["live_sha"]).strip()
+        rp = Path(str(p.get("repo_path") or ".")).expanduser().resolve()
+        repo_paths[pid] = rp
+        branch = str(p.get("branch") or "main").strip()
+        req_ref = str(p.get("ref") or p.get("coupling_ref") or default_ref or "").strip()
+        sc = scan_repo_artifacts(
+            pid,
+            rp,
+            need_heuristics=run_heuristics,
+            branch=branch,
+            requested_ref=req_ref,
+            live_sha=effective_live_shas.get(pid, ""),
+            allow_fetch=allow_fetch or bool(p.get("fetch_origin")),
+        )
+        scanned[pid] = sc
+        all_skipped_large.extend(sc.get("skipped_too_large") or [])
 
         raw_mode = str(p.get("migrations_mode") or p.get("migrations") or "").strip().lower()
         if p.get("schema_check_only") is True or raw_mode in ("consumer", "schema_only", "schema_check_only", "none"):
@@ -699,7 +907,8 @@ def analyze_cross_repo_coupling(
                     newest_pid = ""
                     newest_ts = -1
                     for pid, info in present_all.items():
-                        ts = _git_last_commit_ts(repo_paths[pid], info["rel_path"])
+                        p_sha = str((scanned[pid].get("ref_info") or {}).get("sha_used") or "HEAD")
+                        ts = _git_last_commit_ts(repo_paths[pid], info["rel_path"], ref=p_sha)
                         detail[pid] = {"rel_path": info["rel_path"], "sha256": info["sha256"][:12], "last_modified_ts": ts}
                         if ts > newest_ts:
                             newest_ts = ts
@@ -870,12 +1079,30 @@ def analyze_cross_repo_coupling(
     )
     ok = (critical_issues == 0) and (not deploy_order["has_cycle"])
 
+    products_refs = {}
+    worktree_warnings = []
+    for pid in product_ids:
+        ri = scanned[pid].get("ref_info") or {}
+        products_refs[pid] = {
+            "ref_used": ri.get("ref_used", ""),
+            "sha_used": str(ri.get("sha_used", ""))[:12],
+            "fetched_origin": bool(ri.get("fetched_origin", False)),
+            "worktree_branch": ri.get("worktree_branch", ""),
+            "worktree_head_sha": ri.get("worktree_head_sha", ""),
+            "worktree_behind_commits": int(ri.get("worktree_behind_commits", 0) or 0),
+            "worktree_warning": ri.get("worktree_warning", ""),
+        }
+        if ri.get("worktree_warning"):
+            worktree_warnings.append({"product": pid, "warning": ri["worktree_warning"]})
+
     return {
-        "schema_version": "fractalops_cross_repo_coupling_v1.5.2",
+        "schema_version": "fractalops_cross_repo_coupling_v1.5.3",
         "version": VERSION,
         "offline_only": os.environ.get("FOPS_OFFLINE_ONLY", "1").strip() == "1",
         "products_scanned": len(product_ids),
         "scan_methods": {pid: scanned[pid]["scan_method"] for pid in product_ids},
+        "products_refs": products_refs,
+        "worktree_warnings": worktree_warnings,
         "ok": ok,
         "summary": {
             "migration_drifts": sum(1 for f in migration_findings if f["kind"] == "MIGRATION_CONTENT_DRIFT"),
@@ -887,6 +1114,7 @@ def analyze_cross_repo_coupling(
             "mirror_drifts": sum(1 for f in mirror_findings if f["kind"] == "MIRROR_DRIFT"),
             "mirror_files_missing": sum(1 for f in mirror_findings if f["kind"] == "MIRROR_FILE_MISSING"),
             "skipped_too_large_count": len(all_skipped_large),
+            "worktree_warnings_count": len(worktree_warnings),
             "undeclared_code_drifts": sum(1 for f in shared_code_findings if f["kind"] == "SHARED_CODE_DRIFT"),
             "undeclared_exact_clones": sum(1 for f in shared_code_findings if f["kind"] == "SHARED_CODE_EXACT_CLONE"),
             "has_dependency_cycle": deploy_order["has_cycle"],
@@ -903,7 +1131,7 @@ def analyze_cross_repo_coupling(
 
 
 def run_self_test() -> int:
-    with tempfile.TemporaryDirectory(prefix="fops_coupling_v152_test_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="fops_coupling_v153_test_") as tmp:
         root = Path(tmp)
         git_env = {
             **os.environ,
@@ -913,7 +1141,7 @@ def run_self_test() -> int:
             "GIT_COMMITTER_EMAIL": "test@example.com",
         }
 
-        def make_repo(name: str, files: dict[str, str], commit_ts: str, untracked_files: dict[str, str] | None = None) -> tuple[Path, str]:
+        def make_repo(name: str, files: dict[str, str], commit_ts: str) -> tuple[Path, str]:
             rp = root / name
             rp.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "init", "-q", "-b", "main"], cwd=rp, check=True, env=git_env)
@@ -925,36 +1153,40 @@ def run_self_test() -> int:
             subprocess.run(["git", "add", "."], cwd=rp, check=True, env=env_ts)
             subprocess.run(["git", "commit", "-q", "-m", f"feat: init {name}"], cwd=rp, check=True, env=env_ts)
             sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=rp, text=True).strip()
-            for rel, content in (untracked_files or {}).items():
-                p = rp / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(content, encoding="utf-8")
             return rp, sha
 
-        # Build >380 KB Prisma schema (would have been silently skipped by 256 KB cap!)
         large_models = "\n".join(
             f"model Entity_{i:04d} {{\n  id String @id\n  tenantId String\n  payload Json?\n  createdAt DateTime @default(now())\n}}\n"
             for i in range(3600)
         )
         assert len(large_models.encode("utf-8")) > 380_000
-        schema_owner = large_models + "model ExtraOwnerOnly {\n  id String @id\n}\n"
+        schema_owner_v2 = large_models + "model ExtraOwnerOnly {\n  id String @id\n}\n"
 
-        r_owner, owner_live_sha = make_repo(
+        # 1. Owner repo: commit 1 = old stale worktree; commit 2 = live prod; commit 3 = unshipped main
+        #    Then DETACH working tree back to commit 1 (proving zero-checkout Git-object auditing ignores stale working tree!)
+        r_owner, owner_stale_sha = make_repo(
             "prod-owner",
             {
-                "prisma/schema.prisma": schema_owner,
+                "prisma/schema.prisma": "model AncientStaleWorktree { id String @id }\n",
                 "prisma/migrations/001_init/migration.sql": "CREATE TABLE users (id TEXT PRIMARY KEY);\n",
-                "src/shared/a.ts": "export const A = 1;\n",
-                "src/shared/b.ts": "export const B = 1;\n",
+                "src/shared/a.ts": "export const A = 0;\n",
+                "src/shared/b.ts": "export const B = 0;\n",
                 "src/shared/unimported.ts": "export const UNUSED = 1;\n",
             },
-            "2026-12-06T12:00:00Z",
-            untracked_files={".claude/worktrees/agent-1/prisma/migrations/001_init/migration.sql": "DRIFTED UNTRACKED"},
+            "2026-12-01T10:00:00Z",
         )
-        # Unshipped commit on owner main (NOT in live prod yet!)
-        (r_owner / "src/shared/a.ts").write_text("export const A = 2; // unshipped\n", encoding="utf-8")
+        (r_owner / "prisma/schema.prisma").write_text(schema_owner_v2, encoding="utf-8")
+        (r_owner / "src/shared/a.ts").write_text("export const A = 1;\n", encoding="utf-8")
+        (r_owner / "src/shared/b.ts").write_text("export const B = 1;\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=r_owner, check=True, env=git_env)
+        subprocess.run(["git", "commit", "-q", "-m", "feat: live prod commit"], cwd=r_owner, check=True, env=git_env)
+        owner_live_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=r_owner, text=True).strip()
+
+        (r_owner / "src/shared/a.ts").write_text("export const A = 2; // unshipped on main\n", encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=r_owner, check=True, env=git_env)
         subprocess.run(["git", "commit", "-q", "-m", "feat: unshipped main edit"], cwd=r_owner, check=True, env=git_env)
+        # Simulate another agent leaving prod-owner working tree detached on ancient commit 1!
+        subprocess.run(["git", "checkout", "-q", "--detach", owner_stale_sha], cwd=r_owner, check=True, env=git_env)
 
         r_coowner, _ = make_repo(
             "prod-coowner",
@@ -965,7 +1197,8 @@ def run_self_test() -> int:
             "2026-12-06T11:00:00Z",
         )
 
-        r_consumer, _ = make_repo(
+        # Consumer repo: commit 1 = live prod; commit 2 = dirty feature branch checked out on disk!
+        r_consumer, consumer_live_sha = make_repo(
             "prod-consumer",
             {
                 "prisma/schema.prisma": large_models,
@@ -974,6 +1207,8 @@ def run_self_test() -> int:
             },
             "2026-12-06T10:00:00Z",
         )
+        subprocess.run(["git", "checkout", "-q", "-b", "feat/other-agent"], cwd=r_consumer, check=True, env=git_env)
+        (r_consumer / "src/shared/a.ts").write_text("export const A = 999; // uncommitted/branch noise\n", encoding="utf-8")
 
         cfg = {
             "products": [
@@ -982,16 +1217,33 @@ def run_self_test() -> int:
                 {"id": "prod-consumer", "repo_path": str(r_consumer), "shared_db_group": "pg_main", "migrations_mode": "consumer", "depends_on": ["prod-owner"]},
             ],
             "shared_code_mirrors": [
-                {"name": "owner-live-subset", "from": "prod-owner", "to": "prod-consumer", "mode": "subset", "from_ref": "live", "paths": ["src/shared/"]},
+                {
+                    "name": "owner-live-to-consumer-live-subset",
+                    "from": "prod-owner",
+                    "to": "prod-consumer",
+                    "mode": "subset",
+                    "from_ref": "live",
+                    "to_ref": "live",
+                    "paths": ["src/shared/"],
+                },
             ],
         }
 
-        rep = analyze_cross_repo_coupling(cfg, live_shas={"prod-owner": owner_live_sha})
+        rep = analyze_cross_repo_coupling(
+            cfg,
+            live_shas={"prod-owner": owner_live_sha, "prod-consumer": consumer_live_sha},
+        )
         s = rep["summary"]
+        assert rep["scan_methods"]["prod-owner"] == "git_object_tree"
+        assert rep["products_refs"]["prod-owner"]["worktree_behind_commits"] == 2
+        assert rep["products_refs"]["prod-owner"]["worktree_warning"] != ""
         assert s["skipped_too_large_count"] == 0
+        # Schema compared from owner `main` (411KB) vs consumer `main` (380KB), NOT ancient stale worktree on disk!
         assert s["schema_drifts"] == 1
+        assert rep["schema_findings"][0]["owner"]["bytes"] > 380_000
         assert s["migration_drifts"] == 0
         assert s["migrations_missing_in_peer"] == 0
+        # Mirror compared from owner LIVE vs consumer LIVE (ignoring consumer dirty working tree edit A=999!)
         assert s["mirror_pairs_checked"] == 2
         assert s["mirrors_in_sync"] == 1
         assert s["mirror_drifts"] == 1
@@ -1002,25 +1254,27 @@ def run_self_test() -> int:
             "self_test": "PASS",
             "version": VERSION,
             "offline_only": True,
-            "large_380kb_schema_drift_caught": True,
+            "zero_checkout_git_object_tree": True,
+            "stale_worktree_behind_detected": rep["products_refs"]["prod-owner"]["worktree_behind_commits"],
+            "large_380kb_schema_from_ref_ok": True,
+            "live_to_live_subset_mirror_ok": True,
             "co_owner_zero_false_missing_migrations": True,
-            "subset_live_mirror_in_sync": s["mirrors_in_sync"],
-            "subset_live_mirror_drifts": s["mirror_drifts"],
-            "subset_zero_false_missing": True,
             "has_dependency_cycle": False,
         }))
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=f"FractalOps Zero-Noise Cross-Repo Coupling, Large-Schema Parity & Live Subset Mirrors (v{VERSION})")
+    parser = argparse.ArgumentParser(description=f"FractalOps Zero-Checkout Git-Object Cross-Repo Coupling & Shared Migration Detector (v{VERSION})")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--products-file", default="", help="Path to multi-product JSON config (default ~/FractalOps/products.json)")
     parser.add_argument("--repo-paths", default="", help="Comma-separated local repo paths if no products.json")
     parser.add_argument("--target-product", default="", help="Optional product ID to evaluate pre-merge downstream impact")
-    parser.add_argument("--live-shas", default="", help="Comma-separated live prod SHAs for from_ref=live mirrors (e.g. prod-owner=abc1234)")
-    parser.add_argument("--done-gate-json", default="", help="Optional JSON output file from fops_done_gate.py to resolve from_ref=live SHAs")
-    parser.add_argument("--resolve-live", action="store_true", help="Opt-in (FOPS_OFFLINE_ONLY=0): query fops_done_gate live endpoints/Fly for from_ref=live")
+    parser.add_argument("--fetch", action="store_true", help="Opt-in read-only `git fetch origin <branch>` before reading Git objects (requires FOPS_OFFLINE_ONLY=0)")
+    parser.add_argument("--default-ref", default="", help="Optional default ref for all products (e.g. 'live' or 'origin/main')")
+    parser.add_argument("--live-shas", default="", help="Comma-separated live prod SHAs for from_ref/to_ref=live (e.g. prod-owner=abc1234)")
+    parser.add_argument("--done-gate-json", default="", help="Optional JSON output file from fops_done_gate.py to resolve live SHAs")
+    parser.add_argument("--resolve-live", action="store_true", help="Opt-in (FOPS_OFFLINE_ONLY=0): query fops_done_gate live endpoints/Fly for live SHAs")
     parser.add_argument("--similarity", type=float, default=0.72, help="Token Jaccard threshold for undeclared shared modules")
     parser.add_argument("--scan-undeclared-clones", action="store_true", help="Also run heuristic clone scan outside declared shared_code_mirrors")
     args = parser.parse_args()
@@ -1051,7 +1305,7 @@ def main() -> int:
     if args.resolve_live and os.environ.get("FOPS_OFFLINE_ONLY", "1").strip() != "1":
         try:
             from fops_done_gate import audit_products_portfolio  # type: ignore
-            dg_rep = audit_products_portfolio(cfg, check_health=True, check_fly=True, check_gh_runs=False)
+            dg_rep = audit_products_portfolio(cfg, check_health=True, check_fly=True, check_gh_runs=False, allow_fetch=args.fetch)
             live_shas.update(extract_live_shas_from_done_gate(dg_rep))
         except Exception:
             pass
@@ -1069,6 +1323,8 @@ def main() -> int:
         similarity_threshold=args.similarity,
         scan_undeclared_clones=bool(args.scan_undeclared_clones),
         live_shas=live_shas,
+        allow_fetch=bool(args.fetch),
+        default_ref=args.default_ref.strip(),
     )
     print(json.dumps(rep, indent=2, ensure_ascii=False))
     return 0 if rep["ok"] else 1

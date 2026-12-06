@@ -1,9 +1,9 @@
-# FractalOps Evolution — Auditable Apache-2.0 `$0` Local Core (`v1.5.2`)
+# FractalOps Evolution — Auditable Apache-2.0 `$0` Local Core (`v1.5.3`)
 
 - **Homepage (16 Languages):** https://fractalops.ai/evolution
 - **Press & Reviewer Kit (16 Languages + Localized PNGs):** https://fractalops.ai/press
 - **Marketplace Manifest (Dual-Root SHA-256):** https://fractalops.ai/plugin/marketplace.json
-- **Release ZIP SHA-256 (`v1.5.2`):** `4df403a379788557dd920eeb4792b87cff5f56e72644dd875f07bf7d5a7a0cb3`
+- **Release ZIP SHA-256 (`v1.5.3`):** `bbe40c63902907988f61aa6e1129c3d21ef81b916be68a3942aaae4b71351a65`
 - **License:** Apache License 2.0 (see `LICENSE`, `NOTICE`, `TRADEMARKS.md`, `THIRD_PARTY_LICENSES.md`)
 - **Author:** Kirr Simakovs (https://www.linkedin.com/in/kirr-simakovs-364a69190/, `ai-lab@monosnap.ai`)
 

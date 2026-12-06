@@ -57,6 +57,7 @@
       "to": "product-consumer",
       "mode": "subset",
       "from_ref": "live",
+      "to_ref": "live",
       "paths": ["src/"]
     }
   ]

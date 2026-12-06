@@ -3,7 +3,7 @@ name: fractalops-evolution
 description: Trigger when the user writes "FractalOps", opens ~/FractalOps, or asks for Prescriptive Fractional AI CTO recommendations across Claude Code, Codex, Cursor, VS Code, Antigravity, or MCP.
 ---
 
-# FractalOps Agent Evolution — Prescriptive Fractional AI CTO (v1.5.2)
+# FractalOps Agent Evolution — Prescriptive Fractional AI CTO (v1.5.3)
 
 ## Core Contract (Zero Narrative, Zero Filler, Zero-Trust)
 1. **Confirm Approved Scan Scope & Run Local Core (`FOPS_OFFLINE_ONLY=1`):**
