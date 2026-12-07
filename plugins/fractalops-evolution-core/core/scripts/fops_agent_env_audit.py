@@ -50,7 +50,7 @@ from fops_env_proposals import (  # noqa: E402
     stage_proposals,
 )
 
-VERSION = "1.6.4"
+VERSION = "1.6.5"
 
 FORBIDDEN_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"
@@ -817,9 +817,9 @@ def run_self_test() -> int:
         hard_rules_file.write_text("# Core Rules (\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442 \u0432\u0441\u0435\u0433\u0434\u0430 / Always-On)\n" + ("- Universal invariant for all sessions.\n" * 320), encoding="utf-8")
 
         # Heavy project rule whose heading says "hard rules" / mandatory rules (NOT always-on) MUST STILL BE ROUTED!
-        # Also verify >20 owner triggers (27 items) are preserved 100% verbatim with zero silent truncation.
+        # Also verify >20 owner triggers (27 items) AND pipe `|` inside a trigger are preserved cleanly without splitting Markdown cells.
         red_line_rule = "RED LINE: Never drop prod tables or deploy manually outside CI."
-        owner_27_triggers = ", ".join(f"alpha-trig-{i:02d}" for i in range(1, 28))
+        owner_27_triggers = ", ".join([*(f"alpha-trig-{i:02d}" for i in range(1, 27)), "alpha-pipe|token"])
         heavy_body = (
             "# Product Alpha \u2014 \u0436\u0451\u0441\u0442\u043a\u0438\u0435 \u043f\u0440\u0430\u0432\u0438\u043b\u0430 (Hard Rules)\n"
             f"triggers: {owner_27_triggers}\n"
@@ -892,19 +892,71 @@ def run_self_test() -> int:
         assert gamma_pack["triggers_source"] == "missing_owner_triggers_please_fill" and gamma_pack["step3_status"] == "AWAITING_OWNER_RED_LINE_MARKERS" and gamma_pack["activate_stub_proposal_id"] == ""
         assert not any("hooks.js" in s.get("missing_target_basename", "") for s in rep["stale_references"])
 
-        p_stage, p_router, p_stub = alpha_pack["stage_proposal_id"], plan["router_claude_proposal_id"], alpha_pack["activate_stub_proposal_id"]
+        p_stage, p_router, p_codex_router, p_stub = (
+            alpha_pack["stage_proposal_id"],
+            plan["router_claude_proposal_id"],
+            plan["router_codex_proposal_id"],
+            alpha_pack["activate_stub_proposal_id"],
+        )
         preview = show_local_proposal(p_stage, rep["run_id"], state_root=s_root)
         assert preview["truncated"] and "new_text" not in preview
         assert apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=True, state_root=s_root)["error"] == "PRECONDITION_VERBATIM_COPY_MISSING"
         assert apply_single_proposal(p_stage, rep["run_id"], yes=True, state_root=s_root)["ok"]
         assert (c_dir / "context-packs" / "product_alpha.md").read_text(encoding="utf-8") == heavy_body
         assert apply_single_proposal(p_router, rep["run_id"], yes=True, state_root=s_root)["ok"]
+        assert apply_single_proposal(p_codex_router, rep["run_id"], yes=True, state_root=s_root)["ok"]
         router_txt = (c_dir / "rules" / "00_project_topic_router.md").read_text(encoding="utf-8")
-        assert "alpha-trig-01" in router_txt and "alpha-trig-27" in router_txt
+        codex_router_txt = (x_dir / "AGENTS.md").read_text(encoding="utf-8")
+        assert "alpha-trig-01" in router_txt and "alpha-trig-26" in router_txt and r"alpha-pipe\|token" in router_txt
+        assert r"alpha-pipe\|token" in codex_router_txt
+        alpha_row = next(ln for ln in router_txt.splitlines() if "product_alpha.md" in ln)
+        assert len(re.split(r"(?<!\\)\|", alpha_row.strip()[1:-1])) == 4
         assert not apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=False, state_root=s_root)["ok"]
         r3 = apply_single_proposal(p_stub, rep["run_id"], yes=True, confirm_owner_rule_change=True, state_root=s_root)
         stub_written = heavy_file.read_text(encoding="utf-8")
-        assert r3["ok"] and red_line_rule in stub_written and "alpha-trig-27" in stub_written
+        assert r3["ok"] and red_line_rule in stub_written and "alpha-pipe|token" in stub_written
+
+        # v1.6.5 incremental multi-run regression test:
+        # Run 2 runs AFTER product_alpha.md is already a small stub (so not in Run 2's oversized list).
+        # Must preserve product_alpha's existing row (including custom owner edit, no double-escaping `\\|`),
+        # pick up pre-existing disk context-packs/legacy_delta.md, AND append new product_beta_rules.md
+        # cleanly in BOTH Claude and Codex routers with ZERO deletion of product_alpha!
+        router_file_p = c_dir / "rules" / "00_project_topic_router.md"
+        router_file_p.write_text(
+            router_txt.replace("alpha-trig-01", "alpha-owner-edited-01"),
+            encoding="utf-8",
+        )
+        (c_dir / "context-packs" / "legacy_delta.md").write_text(
+            "# Legacy Delta\ntriggers: delta-sync, delta|legacy\n" + ("- Legacy context note.\n" * 60),
+            encoding="utf-8",
+        )
+        (c_dir / "rules" / "product_beta_rules.md").write_text(
+            "# Product Beta\ntriggers: beta|api, beta-worker\n" + ("- Detailed beta architecture workflow reference note.\n" * 240),
+            encoding="utf-8",
+        )
+        rep2 = audit_agent_environment(claude_dir=c_dir, codex_dir=x_dir, repos=repos_spec, home_dir=fake_home, state_root=s_root, save_proposals=True)
+        plan2 = rep2["context_routing_plan"]
+        assert not any(p["topic_slug"] == "product_alpha" for p in plan2["packs"])
+        assert plan2["preserved_existing_router_rows_count"] >= 2
+        p_r2_claude = plan2["router_claude_proposal_id"]
+        p_r2_codex = plan2["router_codex_proposal_id"]
+        assert p_r2_claude and p_r2_codex
+        diff_claude = show_local_proposal(p_r2_claude, rep2["run_id"], full_diff=True, state_root=s_root)["unified_diff"]
+        assert "-| `product_alpha`" not in diff_claude
+        assert apply_single_proposal(p_r2_claude, rep2["run_id"], yes=True, state_root=s_root)["ok"]
+        assert apply_single_proposal(p_r2_codex, rep2["run_id"], yes=True, state_root=s_root)["ok"]
+        r2_claude_txt = router_file_p.read_text(encoding="utf-8")
+        r2_codex_txt = (x_dir / "AGENTS.md").read_text(encoding="utf-8")
+        for combined in (r2_claude_txt, r2_codex_txt):
+            assert "product_alpha.md" in combined and "alpha-owner-edited-01" in combined
+            assert r"alpha-pipe\|token" in combined and r"alpha-pipe\\|token" not in combined
+            assert "legacy_delta.md" in combined and r"delta\|legacy" in combined
+            assert "product_beta_rules.md" in combined and r"beta\|api" in combined
+            for row_ln in (ln for ln in combined.splitlines() if "context-packs/" in ln):
+                assert len(re.split(r"(?<!\\)\|", row_ln.strip()[1:-1])) == 4
+        # Clean temporary extra files before existing rollback & --include-rules assertions
+        (c_dir / "rules" / "product_beta_rules.md").unlink()
+        (c_dir / "context-packs" / "legacy_delta.md").unlink()
 
         af = root / "after.json"
         af.write_text(json.dumps(snapshot_before_after_metrics(repo_dir=repo_a, claude_dir=c_dir, codex_dir=x_dir, repos=repos_spec, include_home=False, home_dir=fake_home, state_root=s_root)), encoding="utf-8")
@@ -927,6 +979,7 @@ def run_self_test() -> int:
             "git_object_stale_ref_verified": True, "vendor_system_skipped": True,
             "zero_false_contradiction": True, "zero_skill_noise_default": True,
             "context_pack_3step_precondition_and_rollback_verified": True,
+            "incremental_router_merge_and_pipe_escape_verified": True,
             "always_on_tokens_saved_in_test": -delta["agent_env_deltas"]["always_on_tokens_claude_delta"],
         }))
     return 0

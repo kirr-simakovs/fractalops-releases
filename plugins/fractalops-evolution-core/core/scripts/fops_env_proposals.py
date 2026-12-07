@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.4"
+VERSION = "1.6.5"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
 ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"
@@ -144,15 +144,89 @@ def _is_declared_always_on(text: str) -> bool:
 
 
 def _extract_owner_triggers(text: str) -> tuple[list[str], bool]:
-    """Read owner's explicit `triggers:` line verbatim from the first 12 lines (ZERO truncation, NEVER auto-generates noisy keywords)."""
+    """Read owner's explicit `triggers:` line verbatim from the first 12 lines (ZERO truncation, preserves `|` inside tokens, NEVER auto-generates noisy keywords)."""
     for ln in text.splitlines()[:12]:
         m = TRIGGERS_LINE_RE.match(ln.strip())
         if m:
             raw = m.group(1).strip().strip("[]").strip()
-            parts = [p.strip().strip('"\'`') for p in re.split(r"[,;|]+", raw) if p.strip().strip('"\'`')]
+            parts = [p.strip().strip('"\'`') for p in re.split(r"[,;]+", raw) if p.strip().strip('"\'`')]
             if parts:
                 return parts, True
     return [], False
+
+
+def _escape_md_table_cell(text: str) -> str:
+    """Escape unescaped `|` characters and collapse newlines so a Markdown table cell never splits into extra columns."""
+    clean = re.sub(r"[\r\n]+", " ", str(text or "")).strip()
+    return re.sub(r"(?<!\\)\|", lambda _m: r"\|", clean)
+
+
+def _split_md_table_row(line: str) -> list[str]:
+    """Split a Markdown table row strictly on unescaped `|` characters (preserving `\\|` inside cells)."""
+    s = line.strip()
+    if not (s.startswith("|") and s.endswith("|")):
+        return []
+    return [c.strip() for c in re.split(r"(?<!\\)\|", s[1:-1])]
+
+
+def _router_row_key(pack_col: str, topic_col: str) -> str:
+    """Canonical merge key for a topic-router row (prefers context-packs filename, falls back to topic slug)."""
+    m = re.search(r"context-packs/([^`/\s|]+)", pack_col)
+    if m:
+        return m.group(1).strip().lower()
+    return topic_col.strip().strip("`").strip().lower()
+
+
+def _parse_existing_router_rows(text: str) -> list[tuple[str, str]]:
+    """Extract existing `(merge_key, row_line)` pairs from an existing router file/block in original order."""
+    if not text:
+        return []
+    scope = text
+    if ROUTER_MARKER_BEGIN in text and ROUTER_MARKER_END in text:
+        m = re.search(re.escape(ROUTER_MARKER_BEGIN) + r"(.*?)" + re.escape(ROUTER_MARKER_END), text, flags=re.DOTALL)
+        if m:
+            scope = m.group(1)
+    rows: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw_ln in scope.splitlines():
+        ln = raw_ln.strip()
+        if not (ln.startswith("|") and ln.endswith("|")):
+            continue
+        cells = _split_md_table_row(ln)
+        if len(cells) < 3:
+            continue
+        if cells[0].lower() == "topic" or all(set(c.replace(":", "").replace("-", "").strip()) == set() for c in cells):
+            continue
+        key = _router_row_key(cells[2], cells[0])
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if len(cells) == 4:
+            norm = f"| {cells[0]} | {_escape_md_table_cell(cells[1])} | {cells[2]} | {cells[3]} |"
+        else:
+            norm = ln
+        rows.append((key, norm))
+    return rows
+
+
+def _discover_disk_context_pack_rows(packs_dir: Path) -> list[tuple[str, str]]:
+    """Reconstruct canonical router rows for previously migrated verbatim packs already on disk in context-packs/."""
+    if not packs_dir.is_dir():
+        return []
+    out: list[tuple[str, str]] = []
+    for p in sorted(packs_dir.glob("*.md")):
+        if p.is_symlink() or not p.is_file():
+            continue
+        txt = _read_text_plain(p)
+        if not txt.strip():
+            continue
+        slug = _extract_topic_slug(p)
+        owner_trigs, has_trigs = _extract_owner_triggers(txt)
+        trigs_table = _escape_md_table_cell(", ".join(owner_trigs)) if has_trigs else "<!-- OWNER_TODO: fill triggers -->"
+        tok = est_tokens(txt)
+        row = f"| `{_escape_md_table_cell(slug)}` | {trigs_table} | `~/.claude/context-packs/{p.name}` | ~{tok:,} tok |"
+        out.append((p.name.lower(), row))
+    return out
 
 
 def _extract_red_line_blocks(text: str) -> list[str]:
@@ -235,7 +309,7 @@ def build_proposals(
     packs_dir = claude_dir / "context-packs"
     routed_items: list[dict[str, Any]] = []
     excluded_always_on_files: list[dict[str, Any]] = []
-    router_rows: list[str] = []
+    current_router_rows: list[tuple[str, str]] = []
     total_savable = 0
     excl_set = {x.strip().lower() for x in (exclude_rules or set()) if x.strip()}
     incl_set = {x.strip().lower() for x in (include_rules or set()) if x.strip()}
@@ -319,7 +393,9 @@ def build_proposals(
             )
 
         total_savable += saved_tokens
-        router_rows.append(f"| `{slug}` | {triggers_cell} | `~/.claude/context-packs/{src_path.name}` | ~{src_tokens:,} tok |")
+        triggers_table_cell = _escape_md_table_cell(triggers_cell) if has_owner_triggers else triggers_cell
+        row_line = f"| `{_escape_md_table_cell(slug)}` | {triggers_table_cell} | `~/.claude/context-packs/{src_path.name}` | ~{src_tokens:,} tok |"
+        current_router_rows.append((src_path.name.lower(), row_line))
         routed_items.append({
             "source_path": str(src_path),
             "pack_path": str(pack_path),
@@ -334,10 +410,35 @@ def build_proposals(
             "activate_stub_proposal_id": p_stub,
         })
 
+    # Additive union merge across: (1) existing Claude router rows, (2) existing Codex router rows,
+    # (3) existing verbatim ~/.claude/context-packs/*.md files on disk, and (4) newly staged packs.
+    # Guarantees incremental multi-run migrations NEVER drop previously migrated rows from either agent.
+    router_file = claude_dir / "rules" / "00_project_topic_router.md"
+    existing_claude_router = _read_text_plain(router_file)
+    codex_agents = codex_dir / "AGENTS.md"
+    existing_codex = _read_text_plain(codex_agents)
+
+    existing_claude_rows = _parse_existing_router_rows(existing_claude_router)
+    existing_codex_rows = _parse_existing_router_rows(existing_codex)
+    disk_pack_rows = _discover_disk_context_pack_rows(packs_dir)
+
+    merged_rows_by_key: dict[str, str] = {}
+    for k, row in existing_claude_rows:
+        merged_rows_by_key[k] = row
+    for k, row in existing_codex_rows:
+        merged_rows_by_key.setdefault(k, row)
+    for k, row in disk_pack_rows:
+        merged_rows_by_key.setdefault(k, row)
+    current_keys = {k for k, _ in current_router_rows}
+    preserved_existing_count = sum(1 for k in merged_rows_by_key if k not in current_keys)
+    for k, row in current_router_rows:
+        merged_rows_by_key[k] = row
+    merged_router_rows = list(merged_rows_by_key.values())
+
     router_claude_pid = ""
     router_codex_pid = ""
-    if router_rows:
-        router_table = (
+    if merged_router_rows:
+        router_block = (
             f"{ROUTER_MARKER_BEGIN}\n"
             "# Project Topic Router (Always-On Core -> On-Demand Context Packs)\n\n"
             "Many sessions launch from a shared workspace folder rather than inside a single repo. "
@@ -345,41 +446,51 @@ def build_proposals(
             "mentioned product, or active files match its topic row:\n\n"
             "| Topic | Trigger Keywords (editable by owner) | On-Demand Pack Path | Full Size |\n"
             "|---|---|---|---|\n"
-            + "\n".join(router_rows)
+            + "\n".join(merged_router_rows)
             + "\n\n"
             "Rule: Before editing code or answering architecture questions for a listed topic, read its On-Demand Pack Path "
             "(or grep relevant sections). Skip packs for unrelated projects to keep prompt cache warm and context tax low.\n"
             f"{ROUTER_MARKER_END}\n"
         )
-        router_file = claude_dir / "rules" / "00_project_topic_router.md"
+        if ROUTER_MARKER_BEGIN in existing_claude_router and ROUTER_MARKER_END in existing_claude_router:
+            new_claude_router = re.sub(
+                re.escape(ROUTER_MARKER_BEGIN) + r".*?" + re.escape(ROUTER_MARKER_END),
+                lambda _m: router_block.strip(),
+                existing_claude_router,
+                flags=re.DOTALL,
+            )
+            if not new_claude_router.endswith("\n"):
+                new_claude_router += "\n"
+        elif existing_claude_router.strip():
+            new_claude_router = existing_claude_router.rstrip() + "\n\n" + router_block
+        else:
+            new_claude_router = router_block
         router_claude_pid = _add(
             router_file,
             "TOPIC_ROUTER_INDEX",
-            f"Step 2/3: Add lightweight {est_tokens(router_table)}-token topic router in ~/.claude/rules/ so sessions from shared folders load packs by topic.",
-            router_table,
+            f"Step 2/3: Update lightweight {est_tokens(router_block)}-token topic router in ~/.claude/rules/ (additive merge preserving {preserved_existing_count} existing pack row(s)).",
+            new_claude_router,
             preserves_owner_rules=True,
             requires_owner_deletion_confirm=False,
-            context_tokens_delta=est_tokens(router_table),
+            context_tokens_delta=est_tokens(new_claude_router) - est_tokens(existing_claude_router),
             parity_delta=1,
             step_order=2,
         )
 
-        # Mirror the exact same router pointer into Codex global AGENTS.md (zero duplication of heavy packs!)
-        codex_agents = codex_dir / "AGENTS.md"
-        existing_codex = _read_text_plain(codex_agents)
+        # Mirror the exact same merged router rows into Codex global AGENTS.md (zero duplication, zero dropped rows!)
         codex_router_block = (
             f"\n{ROUTER_MARKER_BEGIN}\n"
             "## Shared On-Demand Project Context Packs (Claude <-> Codex Parity)\n"
             "Load the matching pack ONLY when the task topic matches (same verbatim packs used by Claude Code):\n\n"
             "| Topic | Trigger Keywords | On-Demand Pack Path | Full Size |\n"
             "|---|---|---|---|\n"
-            + "\n".join(router_rows)
+            + "\n".join(merged_router_rows)
             + f"\n{ROUTER_MARKER_END}\n"
         )
         if ROUTER_MARKER_BEGIN in existing_codex and ROUTER_MARKER_END in existing_codex:
             new_codex = re.sub(
                 re.escape(ROUTER_MARKER_BEGIN) + r".*?" + re.escape(ROUTER_MARKER_END),
-                codex_router_block.strip(),
+                lambda _m: codex_router_block.strip(),
                 existing_codex,
                 flags=re.DOTALL,
             )
@@ -388,11 +499,11 @@ def build_proposals(
         router_codex_pid = _add(
             codex_agents,
             "TOPIC_ROUTER_CODEX_PARITY",
-            "Step 2b/3: Point ~/.codex/AGENTS.md to the exact same on-demand context packs for Claude<->Codex parity.",
+            f"Step 2b/3: Update ~/.codex/AGENTS.md on-demand pack table (additive merge preserving {preserved_existing_count} existing pack row(s)).",
             new_codex,
             preserves_owner_rules=True,
             requires_owner_deletion_confirm=False,
-            context_tokens_delta=est_tokens(codex_router_block),
+            context_tokens_delta=est_tokens(new_codex) - est_tokens(existing_codex),
             parity_delta=1,
             step_order=2,
         )
@@ -423,6 +534,8 @@ def build_proposals(
         "context_routing_note": routing_note,
         "red_line_marker_syntax": "Wrap critical invariants in <!-- fractalops:keep-in-stub:begin --> ... <!-- fractalops:keep-in-stub:end --> before Step 3.",
         "heavy_files_count": len(routed_items),
+        "total_router_rows_count": len(merged_router_rows),
+        "preserved_existing_router_rows_count": preserved_existing_count,
         "estimated_total_tokens_saved_per_turn": total_savable,
         "packs": routed_items,
     }

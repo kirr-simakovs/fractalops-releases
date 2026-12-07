@@ -1,7 +1,7 @@
 {
   "schema_version": "fractalops_agent_index_v1",
   "name": "fractalops-evolution-core",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "license": "Apache-2.0",
   "price_local_core_usd": 0,
   "runtime_dependencies": [],
@@ -26,7 +26,7 @@
     "marketplace_json": "https://fractalops.ai/plugin/marketplace.json",
     "monosnap_ecosystem": "https://monosnap.ai"
   },
-  "canonical_zip_sha256": "6f6f2be64cd6ee7294551a95d08730e8578622c54bd704017139f35ddf754c5a",
+  "canonical_zip_sha256": "6fa8651f13987298d3846283b381d73e7d06690401535e04c88e88ce7d69d91a",
   "author": {
     "name": "Kirr Simakovs",
     "linkedin": "https://www.linkedin.com/in/kirr-simakovs-364a69190/",

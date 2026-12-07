@@ -1,7 +1,7 @@
 <!-- Official MCP Registry ownership verification marker -->
 `mcp-name: io.github.kirr-simakovs/fractalops-evolution`
 
-# FractalOps Evolution — Zero-Egress Agent Environment Optimizer & Cross-IDE Control Plane (`v1.6.4`, Apache-2.0)
+# FractalOps Evolution — Zero-Egress Agent Environment Optimizer & Cross-IDE Control Plane (`v1.6.5`, Apache-2.0)
 
 > **60-Second Quickstart (Run Locally, `$0` Forever, Zero Network Egress):**
 > ```bash
@@ -21,7 +21,7 @@
 
 - **Official Ecosystem:** [FractalOps.ai](https://fractalops.ai) · [Evolution Hub (16 Languages)](https://fractalops.ai/evolution) · [Press & Reviewer Kit (16 Languages + Localized PNGs)](https://fractalops.ai/press) · [Zero-Trust Checkout & Plans](https://fractalops.ai/api/pay) · [Monosnap.ai Visual QA Ecosystem](https://monosnap.ai)
 - **Marketplace Manifest (Dual-Root SHA-256):** https://fractalops.ai/plugin/marketplace.json
-- **Release ZIP SHA-256 (`v1.6.4`):** `6f6f2be64cd6ee7294551a95d08730e8578622c54bd704017139f35ddf754c5a`
+- **Release ZIP SHA-256 (`v1.6.5`):** `6fa8651f13987298d3846283b381d73e7d06690401535e04c88e88ce7d69d91a`
 - **License & Security:** Apache License 2.0 (`LICENSE`, `NOTICE`, `TRADEMARKS.md`, `THIRD_PARTY_LICENSES.md`, [`SECURITY.md`](./SECURITY.md))
 - **Author & MoR:** Kirr Simakovs ([LinkedIn](https://www.linkedin.com/in/kirr-simakovs-364a69190/) · `ai-lab@monosnap.ai`) · Hosted Billing MoR: Monosnap Inc. (US Delaware C-Corp)
 

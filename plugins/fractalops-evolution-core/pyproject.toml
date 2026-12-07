@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fractalops-evolution-core"
-version = "1.6.4"
+version = "1.6.5"
 description = "Zero-egress Python stdlib Claude Code + Codex agent environment auditor, context-pack router, and 9-tool local MCP server (Monostorage Corp / FractalOps.ai)."
 readme = "README.md"
 license = {text = "Apache-2.0"}

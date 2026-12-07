@@ -1,4 +1,4 @@
-## FractalOps Evolution (`v1.6.4`) & Monosnap Visual QA (`v2.30.1`) — Apache-2.0 `$0` Native Claude Code Marketplace & Zero-Egress MCP Servers
+## FractalOps Evolution (`v1.6.5`) & Monosnap Visual QA (`v2.30.1`) — Apache-2.0 `$0` Native Claude Code Marketplace & Zero-Egress MCP Servers
 
 <!-- Official MCP Registry ownership verification markers -->
 `mcp-name: io.github.kirr-simakovs/fractalops-evolution` · `mcp-name: io.github.kirr-simakovs/monosnap-visual-qa`
@@ -18,13 +18,13 @@
 > ```
 > **MCP Config (`mcp.json` / [`server.json`](./server.json) / [`glama.json`](./glama.json) / [`Dockerfile`](./plugins/fractalops-evolution-core/Dockerfile)):** `{"mcpServers":{"fractalops-evolution":{"command":"python3","args":["-B","mcp-server/fractalops_mcp_server.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}},"monosnap-visual-qa":{"command":"python3","args":["-B","scripts/monosnap_visual_qa_mcp.py"],"env":{"FOPS_OFFLINE_ONLY":"1"}}}}`
 
-- **Plugin #1 — [`fractalops-evolution-core`](./plugins/fractalops-evolution-core/README.md) (`v1.6.4`, Apache-2.0):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`11/11` offline self-tests PASS).
+- **Plugin #1 — [`fractalops-evolution-core`](./plugins/fractalops-evolution-core/README.md) (`v1.6.5`, Apache-2.0):** Cuts always-on `CLAUDE.md` / `~/.claude/rules/` context bloat by **70–88%** (`~150K+` tokens/turn savable via 3-step topic-routed `context-packs/` preserving owner red-line invariants verbatim), enforces symlink-aware `CLAUDE.md <-> AGENTS.md` parity, and audits cross-repo coupling directly from Git objects (`11/11` offline self-tests PASS).
 - **Plugin #2 — [`monosnap-visual-qa`](./plugins/monosnap-visual-qa/README.md) (`v2.30.0`, Apache-2.0, by [Monosnap.ai](https://monosnap.ai)):** Zero-egress screenshot & slide DLP auditor — atomically strips PNG `eXIf`/`tEXt`/`iTXt` metadata leaks, blocks exposed API keys/local paths before GitHub upload, and builds token-optimized Visual Bug Context Packs (`3`-tool local MCP server).
 - **Human & Agentic Discovery Hub:**
   - **Source & Docs (`Apache-2.0`):** [`plugins/fractalops-evolution-core/README.md`](./plugins/fractalops-evolution-core/README.md) · [`SECURITY.md`](./SECURITY.md) · [`RELEASE_MANIFEST.json`](./plugins/fractalops-evolution-core/RELEASE_MANIFEST.json)
   - **Machine-Readable Agent Views (Zero-JS):** [`AGENT_INDEX.json`](./plugins/fractalops-evolution-core/AGENT_INDEX.json) · [`https://fractalops.ai/api/pay?format=json`](https://fractalops.ai/api/pay?format=json) · [`https://fractalops.ai/llms.txt`](https://fractalops.ai/llms.txt) · [`https://fractalops.ai/press-agent.json`](https://fractalops.ai/press-agent.json)
   - **Live Ecosystem:** [FractalOps.ai](https://fractalops.ai) · [Evolution Hub (16 Languages)](https://fractalops.ai/evolution) · [Press & Reviewer Kit (16 Languages)](https://fractalops.ai/press) · [Optional Hosted Pro/Team Plans (`$29–$199/mo`, MoR: Monosnap Inc.)](https://fractalops.ai/api/pay) · [Monosnap.ai](https://monosnap.ai)
-  - **Dual-Root Release ZIP SHA-256 (`v1.6.4`):** `6f6f2be64cd6ee7294551a95d08730e8578622c54bd704017139f35ddf754c5a` ([`marketplace.json`](https://fractalops.ai/plugin/marketplace.json))
+  - **Dual-Root Release ZIP SHA-256 (`v1.6.5`):** `6fa8651f13987298d3846283b381d73e7d06690401535e04c88e88ce7d69d91a` ([`marketplace.json`](https://fractalops.ai/plugin/marketplace.json))
 
 ---
 
