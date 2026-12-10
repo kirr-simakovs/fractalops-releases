@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.5"
+VERSION = "1.6.6"
 PARITY_MARKER_BEGIN = "<!-- fractalops:parity-sync:begin -->"
 PARITY_MARKER_END = "<!-- fractalops:parity-sync:end -->"
 ROUTER_MARKER_BEGIN = "<!-- fractalops:topic-router:begin -->"

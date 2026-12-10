@@ -2,7 +2,7 @@
 description: On-demand reference list of bundled R&D playbooks (only when explicitly requested; for actionable CTO fixes run /fractalops-evolution:advise).
 ---
 
-# FractalOps Reference Playbooks Catalog (v1.6.5 — On-Demand Only)
+# FractalOps Reference Playbooks Catalog (v1.6.6 — On-Demand Only)
 
 NOTE: Only show this catalog when the user explicitly invokes `/fractalops-evolution:catalog`. For direct recommendations without menu fatigue, use `/fractalops-evolution:advise`.
 

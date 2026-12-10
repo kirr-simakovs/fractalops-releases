@@ -50,7 +50,7 @@ from fops_env_proposals import (  # noqa: E402
     stage_proposals,
 )
 
-VERSION = "1.6.5"
+VERSION = "1.6.6"
 
 FORBIDDEN_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|auth\.json|\.credentials\.json|credentials\.json|"

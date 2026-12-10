@@ -1,4 +1,4 @@
-# Security Policy — FractalOps Evolution (`v1.6.5`) & FractalOps Releases
+# Security Policy — FractalOps Evolution (`v1.6.6`) & FractalOps Releases
 
 ## Zero-Egress & Supply-Chain Threat Model
 1. **Default-Closed Local Core (`Apache-2.0`, `$0` Forever):** All local audit scripts (`fops_agent_env_audit.py`, `fops_env_proposals.py`, `fops_done_gate.py`, `fops_cross_repo_coupling.py`, `fractalops_mcp_server.py`) use **Python 3.9+ standard library only** (`0` third-party runtime dependencies) and enforce `FOPS_OFFLINE_ONLY=1` fail-closed zero egress.
