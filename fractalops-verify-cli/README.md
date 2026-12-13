@@ -1,63 +1,71 @@
-# fractalops-verify-cli
+# `fractalops-verify-cli` — Deterministic `.edn` Policy Checks & Modeled Lean 4 Invariants
 
-**Deterministic Babashka (`Ratio`) + Lean 4 Policy Verification Harness for AI-Generated Pull Requests.**
+[![Verify CLI](https://github.com/kirr-simakovs/fractalops-releases/actions/workflows/verify.yml/badge.svg)](https://github.com/kirr-simakovs/fractalops-releases/actions/workflows/verify.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/Verify-Babashka_%2B_Lean_4_Model-emerald.svg)](Invariants.lean)
-
-> Run deterministic exact-rational counterexample checks (`verify.bb`, ~15ms on the sample policy) alongside Lean 4 kernel proofs (`Invariants.lean`, `0 sorry`) locally before an LLM or human reviews an AI-generated PR.
+> **Honest Scope (Read First):** `fractalops-verify-cli` v1.0 is a **minimal, reproducible open-source verification template** combining (1) a fixed **240-vector exact-rational Babashka evaluator** over extracted `.edn` policy snapshots with (2) **machine-checked Lean 4 theorems of a small modeled specification** (`0 sorry`).
+> It is **NOT** a production-system safety proof, **NOT** a raw git-diff/AST parser, and does **NOT** mechanically link `verify.bb` to `Invariants.lean` in v1.0.
 
 ---
 
 ## Why This Exists
 
-When AI coding agents (Claude Code, Cursor, Codex, Antigravity) generate diffs at high speed, subtle policy/boundary regressions (basis-point rounding conservation, fail-open approval timeouts, public vs private artifact leaks) often slip past stylistic LLM reviewers. Meanwhile, zero-egress engineering teams cannot upload proprietary code to third-party review SaaS.
+AI coding agents and automated communication harnesses frequently pass happy-path unit tests while violating crisp numerical, financial, or disclosure invariants (such as floating-point rounding drift around thresholds, skipped human-approval gates on high-risk actions, or silent bypasses of DLP/compliance veto flags).
 
-**`fractalops-verify-cli`** provides a minimal, vendor-neutral **Dual-Quantifier Policy Verification** template:
-- **Layer 1 (`verify.bb` · Existential `∃` Counterexample Search):** Clojure/Babashka exact rational arithmetic (`Ratio`) testing `240` adversarial edge vectors on EDN policy configs (~15ms on the included sample).
-- **Layer 2 (`Invariants.lean` · Universal `∀` Constructive Proof):** Lean 4 proofs (`0 sorry`, `0 admit`) establishing fail-closed properties for the **modeled state machine and policy predicates**.
+Instead of relying solely on probabilistic LLM-as-a-judge prompts, this minimal starter package demonstrates how to run **100% offline, deterministic, exact-arithmetic policy checks** alongside a **machine-checked formal model** in CI:
+
+1. **Layer 1 — Fixed Exact-Rational Boundary Vector Checks (`verify.bb`, Babashka / Clojure `Ratio`):**
+   - Evaluates an extracted `.edn` policy snapshot (`examples/sample_policy.edn`) across **240 deterministic adversarial boundary vectors** using arbitrary-precision rational arithmetic (zero IEEE-754 floating-point drift).
+   - Verifies four fail-closed invariants: (a) deterministic risk threshold & HITL escalation, (b) zero-bypass DLP/compliance veto enforcement, (c) strict finite-budget conservation, and (d) monotonic fencing-token replay rejection.
+   - Note: Layer 1 runs a fixed curated edge-case suite (`240` vectors), not randomized property-based shrinking.
+2. **Layer 2 — Machine-Checked Proofs of the Modeled Specification (`Invariants.lean`, Lean 4):**
+   - Formally proves four foundational properties over an idealized mathematical model of the same policy rules (`hitl_escalation_sound`, `veto_dominates_score`, `budget_non_negative_conservation`, `monotonic_fencing_blocks_replay`) with zero `sorry` / `admit` axioms.
+   - Note: `Invariants.lean` proves properties of the modeled specification itself — it does not verify the Babashka interpreter, EDN parser, CI runner, or runtime caller code.
 
 ---
 
-## 30-Second Quickstart
+## 30-Second Quickstart (100% Offline)
 
-Prerequisites: [Babashka (`bb`)](https://babashka.org/) and [Lean 4](https://lean-lang.org/) (`lean-toolchain` pinned to `leanprover/lean4:v4.36.0`).
+### Prerequisites
+- **Babashka (`bb`):** tested on `v1.12.x` (`brew install borkdude/brew/babashka` — verify binary checksum against official Babashka releases).
+- **Lean 4 (optional, for Layer 2):** pinned in [`lean-toolchain`](lean-toolchain) (`leanprover/lean4:v4.29.0-rc8`).
 
+### 1. Run Layer 1 (Exact-Rational 240-Vector Policy Check)
 ```bash
-# 1. Run exact-rational counterexample checks on the sample policy (~15ms):
 bb verify.bb examples/sample_policy.edn
-
-# 2. Compile Lean 4 model proofs with zero sorry / admit (exit 0):
-lean Invariants.lean
 ```
 
-A ready-to-use GitHub Actions workflow is included at `.github/workflows/verify.yml`.
+**Expected Exit Codes (CI Gating):**
+- `0` — All policy cases and all `240` adversarial boundary vectors passed with `0` violations.
+- `1` — One or more policy invariants failed (or invalid/missing `.edn` snapshot).
+
+### 2. Run Layer 2 (Lean 4 Model Proof Check)
+```bash
+lean Invariants.lean
+```
+- Exits `0` with zero warnings and zero `sorry` placeholders when the modeled specification compiles cleanly.
 
 ---
 
-## 4 Runnable Anonymized Policy Cases Included in v1.0 (`C1`–`C4`)
+## Repository Contents
 
-1. **`C1` — Exact-Rational Basis-Point Split Conservation (`verify.bb` + `splitConserved`):**
-   Catches IEEE-754 floating-point drift in multi-party splits by enforcing exact rational conservation (`sum = 1N` over non-negative basis points; production code must additionally assert cent-level rounding conservation `sum(rounded) == total`).
-2. **`C2` — Multi-Tenant Public vs Private Artifact Air-Gap (`verify.bb` + `customer_data_never_published_publicly`):**
-   Checks staged artifact manifests against an explicit `public-allowlist-repos` invariant so private customer artifacts cannot target public release repos under the modeled allowlist predicate.
-3. **`C3` — Fail-Closed Outbound HITL & Risk Gate (`verify.bb` `240` vectors + 4 Lean 4 theorems):**
-   Models an outbound approval state machine where timeout (`fail_closed_on_timeout`), post-approval payload mutation (`fail_closed_on_payload_mutation`), missing human approval (`fail_closed_without_approval`), or discount >15% (`fail_closed_on_excess_discount`) MUST evaluate to `false` (abort).
-4. **`C4` — Type-Level Editorial Ranking Neutrality Model (`verify.bb` + `editorial_rank_invariant_to_payout`):**
-   Type-level signature model (`rfl`) demonstrating that the modeled ranking function accepts no payout input (does not by itself verify deployed production ranking code; pair with runtime property tests).
-
----
-
-## Honest Scope & Limitations (Read Before Adopting)
-
-- **Proofs cover the modeled specification, NOT whole-system runtime implementation safety.** Conformance between deployed code, parsers, filesystem symlinks, CI runners, and the policy model relies on executable integration/property tests.
-- Lean 4 proofs pay off primarily on **narrow, high-leverage state machines and numeric policies** (billing rules, RBAC boundaries, approval gates) — not full UI codebases.
-- Local execution avoids sending policy files to third-party review SaaS, provided your own workstation/CI runner and toolchain binaries (`bb`, `lean`) are trusted and pinned.
+| File | Role |
+|---|---|
+| `verify.bb` | Standalone Babashka CLI running 4 policy suites (`240` exact-rational boundary vectors) on `.edn` snapshots |
+| `Invariants.lean` | Lean 4 machine-checked proofs for the modeled policy invariants (`0 sorry`) |
+| `examples/sample_policy.edn` | Synthetic reference policy snapshot (zero customer data or secrets) |
+| `lean-toolchain` | Pinned Lean 4 toolchain version for deterministic CI |
+| `.github/workflows/verify.yml` | GitHub Actions workflow running `bb verify.bb` + `lean Invariants.lean` on push/PR |
+| `SECURITY.md` | Vulnerability reporting policy, threat model, and zero-secrets fixture rules |
+| `CITATION.cff` / `LICENSE` | Apache-2.0 license and academic citation metadata |
 
 ---
+
+## Security & Disclosure
+
+See [`SECURITY.md`](SECURITY.md) before reporting vulnerabilities or submitting examples. Never commit proprietary policies, API keys, or customer data to issues or PRs.
 
 ## Author & License
 
-- **Author:** Kirr Simakovs ([GitHub](https://github.com/kirr-simakovs) · [LinkedIn](https://www.linkedin.com/in/kirr-simakovs-364a69190/))
-- **License:** Apache-2.0 (see [LICENSE](LICENSE) and [CITATION.cff](CITATION.cff))
-- **Security / Bug Reports:** `ai-lab@monosnap.ai`
+- **Author:** Kirr Simakovs ([GitHub](https://github.com/kirr-simakovs) · [LinkedIn](https://www.linkedin.com/in/kirr-simakovs-364a69190/) · [FractalOps.ai](https://fractalops.ai))
+- **License:** Apache License 2.0 ([`LICENSE`](LICENSE))
