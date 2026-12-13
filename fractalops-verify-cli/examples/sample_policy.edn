@@ -1,0 +1,11 @@
+{:schema "fractalops.verify.sample-policy.v1"
+ :revenue-split-bps [700 200 100]
+ :public-allowlist-repos ["org/public-oss-releases"]
+ :tenant-artifacts
+ [{:artifact-id "public-whitepaper-v1" :contains-customer-data false :target-repo "org/public-oss-releases"}
+  {:artifact-id "enterprise-audit-042" :contains-customer-data true  :target-repo "org/private-client-vault"}]
+ :max-cumulative-discount-bps 150
+ :max-conformal-risk-bps 250
+ :directory-entries
+ [{:vendor "CloudA" :editorial-score-without-payout 94 :editorial-score-with-payout 94}
+  {:vendor "CloudB" :editorial-score-without-payout 91 :editorial-score-with-payout 91}]}
