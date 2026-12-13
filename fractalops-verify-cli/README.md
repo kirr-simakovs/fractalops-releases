@@ -1,7 +1,8 @@
 # `fractalops-verify-cli` — Deterministic `.edn` Policy Checks & Modeled Lean 4 Invariants
 
-[![Verify CLI](https://github.com/kirr-simakovs/fractalops-releases/actions/workflows/verify.yml/badge.svg)](https://github.com/kirr-simakovs/fractalops-releases/actions/workflows/verify.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+> **CI Note:** A ready-to-use GitHub Actions workflow template lives in [`.github/workflows/verify.yml`](.github/workflows/verify.yml). Because this package resides in a subdirectory of a multi-artifact release repository (and automated release scripts intentionally forbid modifying root `.github/workflows/`), copy `verify.yml` to your repository root (or run `bb verify.bb` + `lean Invariants.lean` locally in 30 seconds).
 
 > **Honest Scope (Read First):** `fractalops-verify-cli` v1.0 is a **minimal, reproducible open-source verification template** combining (1) a fixed **240-vector exact-rational Babashka evaluator** over extracted `.edn` policy snapshots with (2) **machine-checked Lean 4 theorems of a small modeled specification** (`0 sorry`).
 > It is **NOT** a production-system safety proof, **NOT** a raw git-diff/AST parser, and does **NOT** mechanically link `verify.bb` to `Invariants.lean` in v1.0.
