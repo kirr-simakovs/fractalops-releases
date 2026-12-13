@@ -15,11 +15,14 @@ AI coding agents and automated communication harnesses frequently pass happy-pat
 Instead of relying solely on probabilistic LLM-as-a-judge prompts, this minimal starter package demonstrates how to run **100% offline, deterministic, exact-arithmetic policy checks** alongside a **machine-checked formal model** in CI:
 
 1. **Layer 1 — Fixed Exact-Rational Boundary Vector Checks (`verify.bb`, Babashka / Clojure `Ratio`):**
-   - Evaluates an extracted `.edn` policy snapshot (`examples/sample_policy.edn`) across **240 deterministic adversarial boundary vectors** using arbitrary-precision rational arithmetic (zero IEEE-754 floating-point drift).
-   - Verifies four fail-closed invariants: (a) deterministic risk threshold & HITL escalation, (b) zero-bypass DLP/compliance veto enforcement, (c) strict finite-budget conservation, and (d) monotonic fencing-token replay rejection.
-   - Note: Layer 1 runs a fixed curated edge-case suite (`240` vectors), not randomized property-based shrinking.
+   - Evaluates an extracted `.edn` policy snapshot (`examples/sample_policy.edn`) across four deterministic policy checks using arbitrary-precision rational arithmetic (zero IEEE-754 floating-point drift):
+     1. `C1_exact_rational_billing_split` (exact basis-point sum conservation: `700/200/100 -> 1`)
+     2. `C2_multi_tenant_visibility_airgap` (`0` customer data items permitted on public repos)
+     3. `C3_fail_closed_hitl_conformal_gate` (**`240` deterministic adversarial boundary vectors** covering approval, timeout, payload mutation, discount, and risk bounds)
+     4. `C4_editorial_rank_independence` (`0` rank-drift violations under affiliate payout changes)
+   - Note: Layer 1 runs a fixed curated edge-case suite (`240` vectors in `C3`), not randomized property-based shrinking.
 2. **Layer 2 — Machine-Checked Proofs of the Modeled Specification (`Invariants.lean`, Lean 4):**
-   - Formally proves four foundational properties over an idealized mathematical model of the same policy rules (`hitl_escalation_sound`, `veto_dominates_score`, `budget_non_negative_conservation`, `monotonic_fencing_blocks_replay`) with zero `sorry` / `admit` axioms.
+   - Formally proves seven theorems over an idealized mathematical model of the same four policy areas (`default_split_conserved`, `fail_closed_on_timeout`, `fail_closed_on_payload_mutation`, `fail_closed_without_approval`, `fail_closed_on_excess_discount`, `customer_data_never_published_publicly`, `editorial_rank_invariant_to_payout`) with zero `sorry` / `admit` axioms.
    - Note: `Invariants.lean` proves properties of the modeled specification itself — it does not verify the Babashka interpreter, EDN parser, CI runner, or runtime caller code.
 
 ---
