@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use fractalops-verify-cli in benchmarks or CI pipelines, please cite it as below."
+title: "fractalops-verify-cli: Deterministic Babashka + Lean 4 Verification Harness for AI-Generated PRs"
+version: 1.0.0
+date-released: 2026-12-14
+license: Apache-2.0
+authors:
+  - given-names: Kirr
+    family-names: Simakovs
+    affiliation: FractalOps.ai (MONOSTORAGE CORP)
+    website: https://www.linkedin.com/in/kirr-simakovs-364a69190/
+repository-code: https://github.com/kirr-simakovs/fractalops-releases
+url: https://fractalops.ai
