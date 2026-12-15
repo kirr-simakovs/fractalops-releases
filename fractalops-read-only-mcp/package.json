@@ -1,0 +1,37 @@
+{
+  "name": "@kirr-simakovs/fractalops-read-only-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency read-only MCP wrapper for FractalOps public JSON catalogs (roles, non-dilutive grants, developer partnerships) with strict pagination, Origin DNS-rebinding defense, and prompt-injection fencing.",
+  "mcpName": "io.github.kirr-simakovs/fractalops-read-only-mcp",
+  "license": "Apache-2.0",
+  "author": "Kirr Simakovs <ai-lab@monosnap.ai> (https://www.linkedin.com/in/kirr-simakovs-364a69190/)",
+  "type": "module",
+  "bin": {
+    "fractalops-read-only-mcp": "./src/cli.mjs"
+  },
+  "files": [
+    "src/",
+    "server.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node test/verify_mcp_wrapper.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kirr-simakovs/fractalops-releases.git",
+    "directory": "fractalops-read-only-mcp"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "read-only",
+    "zero-trust",
+    "fractalops"
+  ]
+}
