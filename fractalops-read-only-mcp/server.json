@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kirr-simakovs/fractalops-read-only-mcp",
+  "title": "FractalOps Read-Only Public Catalogs",
+  "description": "Zero-dependency, read-only MCP server exposing strictly bounded, prompt-injection-fenced search over public FractalOps engineering role, non-dilutive grant, and developer partnership catalogs.",
+  "websiteUrl": "https://fractalops.ai/arena",
+  "repository": {
+    "url": "https://github.com/kirr-simakovs/fractalops-releases",
+    "source": "github",
+    "subfolder": "fractalops-read-only-mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@kirr-simakovs/fractalops-read-only-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
