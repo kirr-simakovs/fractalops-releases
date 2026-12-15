@@ -45,14 +45,18 @@ jobs:
       - name: Layer 1 — Exact-Rational Boundary Vector Checks (verify.bb)
         run: bb verify.bb examples/sample_policy.edn | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Install Lean 4 toolchain via SHA-pinned leanprover/lean-action v1.7.1
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lean-root: fractalops-verify-cli
-          auto-config: false
-          build: false
-          test: false
-          lint: false
+      - name: Install Lean 4 v4.36.0 (SHA-256 verified)
+        run: |
+          set -euo pipefail
+          LEAN_TAR="lean-4.36.0-linux.tar.zst"
+          LEAN_SHA="2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+          curl -fsSLO "https://github.com/leanprover/lean4/releases/download/v4.36.0/${LEAN_TAR}"
+          echo "${LEAN_SHA}  ${LEAN_TAR}" | sha256sum -c -
+          mkdir -p "$HOME/.local/lean"
+          tar --zstd -xf "${LEAN_TAR}" -C "$HOME/.local/lean"
+          rm -f "${LEAN_TAR}"
+          LEAN_BIN_DIR="$(dirname "$(find "$HOME/.local/lean" -maxdepth 3 -name lean -type f | head -n 1)")"
+          echo "${LEAN_BIN_DIR}" >> "$GITHUB_PATH"
 
       - name: Fail-closed check for sorry, admit, axiom, native_decide, or partial
         run: '! grep -En "\b(sorry|admit|axiom|native_decide|partial)\b" Invariants.lean'
@@ -60,5 +64,6 @@ jobs:
       - name: Layer 2 — Compile Modeled Lean 4 Proof Spec (Invariants.lean)
         run: |
           set -euo pipefail
+          lean --version
           lean Invariants.lean
           echo "Lean 4 theorems compiled cleanly (0 sorry/admit/axiom/native_decide/partial)." >> "$GITHUB_STEP_SUMMARY"
