@@ -59,11 +59,16 @@ jobs:
           echo "${LEAN_BIN_DIR}" >> "$GITHUB_PATH"
 
       - name: Fail-closed check for sorry, admit, axiom, native_decide, or partial
-        run: '! grep -En "\b(sorry|admit|axiom|native_decide|partial)\b" Invariants.lean'
+        run: |
+          set -euo pipefail
+          if sed 's/--.*$//' Invariants.lean | grep -En '\b(sorry|admit|axiom|native_decide|partial)\b'; then
+            echo "Forbidden proof escape found in Invariants.lean" >&2
+            exit 1
+          fi
 
       - name: Layer 2 — Compile Modeled Lean 4 Proof Spec (Invariants.lean)
         run: |
           set -euo pipefail
           lean --version
-          lean Invariants.lean
-          echo "Lean 4 theorems compiled cleanly (0 sorry/admit/axiom/native_decide/partial)." >> "$GITHUB_STEP_SUMMARY"
+          lean -DwarningAsError=true Invariants.lean
+          echo "Lean 4 theorems compiled cleanly (0 sorry/admit/axiom/native_decide/partial, -DwarningAsError=true)." >> "$GITHUB_STEP_SUMMARY"
