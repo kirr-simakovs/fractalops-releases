@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Kirr Simakovs / MONOSTORAGE CORP d/b/a FractalOps.ai (https://fractalops.ai). All Rights Reserved.
-# Repo-root GitHub Actions workflow for kirr-simakovs/fractalops-releases (fixes Council v60 P0-5 & Council v61 P0 #3/#6).
-# Deploy target in public repo kirr-simakovs/fractalops-releases: .github/workflows/fractalops-verify-cli.yml
+# Repo-root GitHub Actions workflow for kirr-simakovs/fractalops-releases (v1.1 Council v67 Hardened).
 name: Verify Policy Invariants (Babashka + Lean 4)
 
 on:
@@ -21,8 +20,10 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
+        shell: bash
         working-directory: fractalops-verify-cli
     steps:
       - name: Checkout repository (SHA-pinned actions/checkout v4)
@@ -43,7 +44,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Layer 1 — Exact-Rational Boundary Vector Checks (verify.bb)
-        run: bb verify.bb examples/sample_policy.edn | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -euo pipefail
+          bb verify.bb examples/sample_policy.edn | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install Lean 4 v4.36.0 (SHA-256 verified)
         run: |
@@ -56,19 +59,33 @@ jobs:
           tar --zstd -xf "${LEAN_TAR}" -C "$HOME/.local/lean"
           rm -f "${LEAN_TAR}"
           LEAN_BIN_DIR="$(dirname "$(find "$HOME/.local/lean" -maxdepth 3 -name lean -type f | head -n 1)")"
+          test -x "${LEAN_BIN_DIR}/lean"
           echo "${LEAN_BIN_DIR}" >> "$GITHUB_PATH"
 
-      - name: Fail-closed check for sorry, admit, axiom, native_decide, or partial
+      - name: Fail-closed multi-file proof-escape guard (comments stripped)
         run: |
           set -euo pipefail
-          if sed 's/--.*$//' Invariants.lean | grep -En '\b(sorry|admit|axiom|native_decide|partial)\b'; then
-            echo "Forbidden proof escape found in Invariants.lean" >&2
-            exit 1
-          fi
+          python3 - <<'PY'
+          import pathlib, re, sys
+          FORBIDDEN = re.compile(r"\b(sorry|admit|axiom|native_decide|partial|unsafe|opaque|implemented_by|extern|macro|elab|run_cmd|initialize|set_option)\b")
+          bad = []
+          for p in sorted(pathlib.Path(".").rglob("*.lean")):
+              txt = p.read_text(encoding="utf-8")
+              txt = re.sub(r"/-.*?-/", "", txt, flags=re.S)
+              txt = re.sub(r"--[^\n]*", "", txt)
+              for i, line in enumerate(txt.splitlines(), 1):
+                  m = FORBIDDEN.search(line)
+                  if m:
+                      bad.append(f"{p}:{i}: forbidden token {m.group(0)}")
+          if bad:
+              print("\n".join(bad), file=sys.stderr)
+              sys.exit(1)
+          print("Zero proof escapes across all *.lean files.")
+          PY
 
       - name: Layer 2 — Compile Modeled Lean 4 Proof Spec (Invariants.lean)
         run: |
           set -euo pipefail
           lean --version
           lean -DwarningAsError=true Invariants.lean
-          echo "Lean 4 theorems compiled cleanly (0 sorry/admit/axiom/native_decide/partial, -DwarningAsError=true)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Lean 4 theorems compiled cleanly (0 proof escapes, -DwarningAsError=true)." >> "$GITHUB_STEP_SUMMARY"
