@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Kirr Simakovs / MONOSTORAGE CORP d/b/a FractalOps.ai (https://fractalops.ai). All Rights Reserved.
+# Repo-root GitHub Actions workflow for kirr-simakovs/fractalops-releases (fixes Council v60 P0-5 & Council v61 P0 #3/#6).
+# Deploy target in public repo kirr-simakovs/fractalops-releases: .github/workflows/fractalops-verify-cli.yml
+name: Verify Policy Invariants (Babashka + Lean 4)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'fractalops-verify-cli/**'
+      - '.github/workflows/fractalops-verify-cli.yml'
+  pull_request:
+    paths:
+      - 'fractalops-verify-cli/**'
+      - '.github/workflows/fractalops-verify-cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fractalops-verify-cli
+    steps:
+      - name: Checkout repository (SHA-pinned actions/checkout v4)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Babashka v1.12.196 (SHA-256 verified)
+        run: |
+          set -euo pipefail
+          BB_TAR="babashka-1.12.196-linux-amd64-static.tar.gz"
+          BB_SHA="a4308371a365f5bb09379f0c9ad4134f3ceeac7a7ea5058dfa51e2de7c631915"
+          curl -fsSLO "https://github.com/babashka/babashka/releases/download/v1.12.196/${BB_TAR}"
+          echo "${BB_SHA}  ${BB_TAR}" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "${BB_TAR}" -C "$HOME/.local/bin"
+          rm -f "${BB_TAR}"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Layer 1 — Exact-Rational Boundary Vector Checks (verify.bb)
+        run: bb verify.bb examples/sample_policy.edn | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Lean 4 toolchain via SHA-pinned leanprover/lean-action v1.7.1
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lean-root: fractalops-verify-cli
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+
+      - name: Fail-closed check for sorry, admit, axiom, native_decide, or partial
+        run: '! grep -En "\b(sorry|admit|axiom|native_decide|partial)\b" Invariants.lean'
+
+      - name: Layer 2 — Compile Modeled Lean 4 Proof Spec (Invariants.lean)
+        run: |
+          set -euo pipefail
+          lean Invariants.lean
+          echo "Lean 4 theorems compiled cleanly (0 sorry/admit/axiom/native_decide/partial)." >> "$GITHUB_STEP_SUMMARY"
